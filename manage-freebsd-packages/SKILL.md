@@ -21,7 +21,7 @@ The research baseline is FreeBSD 15.1-RELEASE and Ports.quarterly, checked on 20
 ## Operating Rules
 
 1. Establish the execution context before running a command. Run package modifications as root.
-2. Identify the release and ABI with `freebsd-version -u`, `uname -m`, and `pkg -vv`. Use `man pkg <command>` on the target for authoritative local syntax.
+2. Identify the release and ABI with `freebsd-version -u`, `uname -m`, and `pkg -vv`. Use `pkg help <command>` or `man pkg-<command>` on the target for authoritative local syntax.
 3. Treat the host and each filesystem-rooted jail as separate package environments. Service jails share the host filesystem and package state, so package operations there affect the host. Identify the jail type before targeting it.
 4. Preview transactions when supported. Use install or upgrade `-n`, delete `-n`, autoremove `-n`, and clean `-n`. Use fetch-only `-F` before a broad install or upgrade when practical.
 5. Obtain explicit approval before broad upgrades, removals, forced transactions, cache deletion, or major FreeBSD/pkgbase upgrades. Show the planned package and service impact first.
@@ -45,31 +45,38 @@ Set and verify the jail target:
 
 ```sh
 JAIL=web
-jls name jid
+jls -j "$JAIL" name jid path
 pkg -j "$JAIL" info -a
 ```
 
-Use `pkg -j` for package operations on a running jail from the host. It requires installed `pkg(8)` on the host. Use plain `jexec <jail> <command>` only when a command must run inside the jail. Do not combine global `-j` and global `-r`; reserve global `-r` for an installation root such as the documented pkgbase jail workflow.
+Use `pkg -j` for package operations on a running jail from the host. It requires installed `pkg(8)` on the host and runs the host's pkg binary against the jail database. The jail does not need its own pkg package for host-side operations. Use plain `jexec <jail> pkg <command>` to run the jail's own pkg, especially when the host and jail pkg versions differ. Do not combine global `-j` and global `-r`; reserve global `-r` for an installation root such as the documented pkgbase jail workflow.
 
 ## Bootstrap `pkg`
 
-Check without installing, then bootstrap when needed:
+Invoke the base-system shim explicitly:
 
 ```sh
 /usr/sbin/pkg -N
 /usr/sbin/pkg bootstrap
 ```
 
-For a jail:
+`/usr/sbin/pkg -N` checks activation without bootstrapping. Its package count does not prove that the `pkg` package itself is installed. Once pkg is available, use `pkg info -e pkg`, and `pkg info -e pkg-devel` where applicable, to test package presence.
 
-From the host, when installed `pkg(8)` is available:
+Host-side jail operations require installed `pkg(8)` on the host but do not require jail-local pkg. Install pkg inside the jail only when an in-jail `pkg` command is wanted:
 
 ```sh
-pkg -j "$JAIL" -N
-pkg -j "$JAIL" bootstrap
+pkg -j "$JAIL" info -e pkg
+pkg -j "$JAIL" install pkg
 ```
 
-If the host has only the bootstrap shim, run `/usr/sbin/pkg -N` and `/usr/sbin/pkg bootstrap` from inside the jail instead.
+If the host has only the bootstrap shim, use the jail's base-system shim:
+
+```sh
+jexec "$JAIL" /usr/sbin/pkg -N
+jexec "$JAIL" /usr/sbin/pkg bootstrap
+```
+
+For noninteractive bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent, so verify `pkg help bootstrap` before using that form. After bootstrap, prefer the jail's own pkg with `jexec "$JAIL" pkg ...` when its version differs from the host's.
 
 Use `PACKAGESITE` only for an explicitly approved bootstrap source. Prefer a repository configuration with signature verification. Do not confuse the base-system `pkg(7)` bootstrap shim with the installed `pkg(8)` command or its `pkg add` subcommand.
 
@@ -101,7 +108,7 @@ pkg -j "$JAIL" update
 Search available packages, preview dependencies, then install:
 
 ```sh
-pkg search -e curl
+pkg search -e -S name curl
 pkg install -n curl
 pkg install curl
 ```
@@ -254,14 +261,15 @@ pkg create -a -o /root/pkg-export
 
 ## Manage Services After Package Changes
 
-Inspect and restart affected services inside the jail:
+Manage affected services from the host where supported:
 
 ```sh
-jexec "$JAIL" service <service> status
-jexec "$JAIL" service <service> restart
+service -j "$JAIL" <service> status
+service -j "$JAIL" <service> restart
+sysrc -j "$JAIL" <service>_enable=YES
 ```
 
-From the host, use `service -j "$JAIL" <service> status` where supported. Treat service enablement and package installation as separate decisions.
+Use the equivalent `jexec "$JAIL" service ...` form when host-side jail service support is unavailable. Treat service enablement and package installation as separate decisions.
 
 ## Handle Repositories and System Upgrades Safely
 

@@ -11,7 +11,7 @@ The host and each filesystem-rooted jail have independent package databases, rep
 | Manage an offline installation root | `pkg -r <root-directory> <command>` |
 | Manage a repository for one subcommand | `pkg <command> -r <repository-tag>` |
 
-`pkg -j` matches a running jail's `jls` name or JID. Use plain `jexec <jail> <command>` only for commands that must run inside the jail. Use one targeting model per package operation.
+`pkg -j` matches a running jail's `jls` name or JID and runs the host's pkg binary against the jail database. The jail does not need its own pkg package for these operations. Use plain `jexec <jail> pkg <command>` to run the jail's own pkg. Prefer the in-jail form when host and jail pkg versions differ; mixed versions can produce package-database or repository-schema errors. Use one targeting model per package operation.
 
 Do not combine global `-j` and global `-r`. Global `-r` selects an installation root, while subcommand `-r` selects a repository.
 
@@ -21,7 +21,6 @@ Run the host form on a non-jailed host. For a running jail, use the host-side fo
 
 | Operation | Host | Running jail from host | Inside jail |
 | --- | --- | --- | --- |
-| Bootstrap | `/usr/sbin/pkg bootstrap` | `pkg -j "$JAIL" bootstrap` | `/usr/sbin/pkg bootstrap` |
 | Inspect | `pkg info -a` | `pkg -j "$JAIL" info -a` | `pkg info -a` |
 | Update catalogues | `pkg update` | `pkg -j "$JAIL" update` | `pkg update` |
 | Search | `pkg search <pattern>` | `pkg -j "$JAIL" search <pattern>` | `pkg search <pattern>` |
@@ -36,17 +35,32 @@ Run the host form on a non-jailed host. For a running jail, use the host-side fo
 | Preview autoremove | `pkg autoremove -n` | `pkg -j "$JAIL" autoremove -n` | `pkg autoremove -n` |
 | Lock | `pkg lock <package>` | `pkg -j "$JAIL" lock <package>` | `pkg lock <package>` |
 
-The host-side jail forms require installed `pkg(8)` on the host. If the host has only the bootstrap shim, run `/usr/sbin/pkg -N` and `/usr/sbin/pkg bootstrap` from inside the jail before using ordinary package commands there.
+The host-side jail forms require installed `pkg(8)` on the host, but the jail does not need its own pkg package. To install pkg inside the jail so `jexec` can run it:
+
+```sh
+pkg -j "$JAIL" info -e pkg
+pkg -j "$JAIL" install pkg
+```
+
+If the host has only the bootstrap shim, or the jail's shim must be invoked directly, use:
+
+```sh
+jexec "$JAIL" /usr/sbin/pkg -N
+jexec "$JAIL" /usr/sbin/pkg bootstrap
+```
+
+For noninteractive bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent.
 
 Set the jail name or JID and confirm it:
 
 ```sh
 JAIL=web
-jls name jid
+jls -j "$JAIL" name jid path
 pkg -j "$JAIL" info -a
+jexec "$JAIL" pkg info -a
 ```
 
-Confirm that the reported name or JID and installed inventory belong to the intended jail before modifying it.
+Confirm that the reported name or JID and both inventories belong to the intended jail before modifying it. The two inventory commands also reveal whether the host and jail pkg versions can read the same database cleanly.
 
 ## Repository and Configuration Placement
 
@@ -64,19 +78,19 @@ For filesystem-rooted jails, do not edit the host's repository file and expect t
 
 ## Service Management
 
-Package transactions and service state are separate. Inspect affected services inside the jail:
-
-```sh
-jexec "$JAIL" service <service> status
-jexec "$JAIL" service <service> restart
-```
-
-Where supported, manage from the host with:
+Package transactions and service state are separate. Manage affected jail services from the host where supported:
 
 ```sh
 service -j "$JAIL" <service> status
 service -j "$JAIL" <service> restart
 sysrc -j "$JAIL" <service>_enable=YES
+```
+
+The equivalent in-jail forms are:
+
+```sh
+jexec "$JAIL" service <service> status
+jexec "$JAIL" service <service> restart
 ```
 
 Do not assume installing a package enables or starts its service. Review package messages, `rc.conf`, and application health after changes.
@@ -151,7 +165,27 @@ Do not skip supported major releases. Back up application data and prefer rebuil
 
 ## pkgbase Host Updates
 
-pkgbase manages base-system files as packages. The `FreeBSD-base` repository is defined in `/etc/pkg/FreeBSD.conf` but disabled by default on FreeBSD 15.0. Enable it deliberately, then use the release-appropriate procedure.
+pkgbase manages base-system files as packages. FreeBSD 15.x ships the `FreeBSD-base` definition in `/etc/pkg/FreeBSD.conf`, disabled by default. Enable that shipped definition deliberately rather than recreating it from a generic example. On releases that support repository actions:
+
+```sh
+pkg repositories FreeBSD-base enable
+pkg repositories
+pkg -vv
+```
+
+On older pkg versions, place an enable-only override in `/usr/local/etc/pkg/repos/FreeBSD.conf`. If the full definition must be recreated, the FreeBSD 15.1 shipped trust settings are:
+
+```ucl
+FreeBSD-base {
+    url = "pkg+https://pkg.FreeBSD.org/${ABI}/base_release_${VERSION_MINOR}";
+    mirror_type = "srv";
+    signature_type = "fingerprints";
+    fingerprints = "/usr/share/keys/pkgbase-${VERSION_MAJOR}";
+    enabled = yes;
+}
+```
+
+Do not substitute the ports fingerprint directory `/usr/share/keys/pkg`. A wrong pkgbase fingerprint path can produce `pkg: No trusted public keys found` while exiting zero and processing no packages. Confirm that the update output lists the expected base packages.
 
 For a patch update within the same minor release, the normal `${VERSION_MINOR}` expansion selects the installed release's package set. A move to a new minor release requires an explicit target override. For the documented FreeBSD 15.0-to-15.1 upgrade:
 
@@ -163,18 +197,6 @@ shutdown -r now
 ```
 
 The override applies to repository URL expansion; without it, a 15.0 system resolves `${VERSION_MINOR}` to `0` and selects the 15.0 package set. Review the dry-run transaction before running the real upgrade.
-
-The repository definition uses:
-
-```ucl
-FreeBSD-base {
-    url = "pkg+https://pkg.freebsd.org/${ABI}/base_release_${VERSION_MINOR}";
-    mirror_type = "srv";
-    signature_type = "fingerprints";
-    fingerprints = "/usr/share/keys/pkg";
-    enabled = yes;
-}
-```
 
 Do not run `freebsd-update` on a pkgbase installation. Do not run `etcupdate` on pkgbase: pkg performs three-way configuration merging itself.
 
@@ -245,7 +267,7 @@ For a jail, confirm from the host:
 ```sh
 jexec "$JAIL" freebsd-version -u
 pkg -j "$JAIL" check -sa
-jexec "$JAIL" service <service> status
+service -j "$JAIL" <service> status
 ```
 
 Check application health, repository selection, configuration merges, and host/jail release compatibility before declaring success.

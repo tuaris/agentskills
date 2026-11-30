@@ -41,6 +41,8 @@ Use global `-R` to select a repository configuration directory. Do not confuse i
 
 Quarterly supplies security fixes, bug fixes, and non-feature updates. Latest supplies newer upstream package versions and is not the conservative production default.
 
+FreeBSD 15.x also ships `FreeBSD-ports-kmods` for Quarterly kernel modules matching the release minor version. Its URL is `pkg+https://pkg.FreeBSD.org/${ABI}/kmods_quarterly_${VERSION_MINOR}`, with the normal `/usr/share/keys/pkg` fingerprints. Inspect this tag along with `FreeBSD-ports`; do not point it at another release or ABI.
+
 Inspect existing tags before writing an override. When the active tag is `FreeBSD-ports`, use the following complete signed Quarterly definition:
 
 ```ucl
@@ -155,7 +157,24 @@ pkg rquery -r Internal '%n %v %R' <pattern>
 pkg update -r Internal
 ```
 
-For first installation, `pkg install -r <repository> <package>-<version>` selects the repository containing that version. `CONSERVATIVE_UPGRADE` defaults to `YES` and tends to retain the installed package's repository on later upgrades where possible.
+FreeBSD 15.1 documents `CONSERVATIVE_UPGRADE=YES`, the default, as giving as much priority as possible to the repository recorded on the installed package. Setting it to `NO` allows normal repository priority and newest-version selection to govern. Check the target's `pkg.conf(5)` and `pkg-repository(5)` rather than assuming repository stickiness across pkg versions or dependency scenarios.
+
+To deliberately move an installed package to another repository, preview and use an explicit source:
+
+```sh
+pkg upgrade -n -r Internal <package>
+pkg upgrade -r Internal <package>
+pkg install -n -f -r Internal <package>
+pkg install -f -r Internal <package>
+```
+
+Use `upgrade -r` when the destination has a newer version; `install -f -r` reinstalls from the destination and also works when the version is unchanged. The `repository` annotation records package metadata:
+
+```sh
+pkg annotate -M <package> repository Internal
+```
+
+Changing that annotation alone does not fetch or reinstall package files. Confirm the result with `pkg query '%n %v %R' <package>`.
 
 Inspect installed origins and repositories:
 
@@ -173,7 +192,7 @@ To use only a custom repository, disable the effective official tag with a later
 FreeBSD: { enabled: NO }
 ```
 
-Save it as `/usr/local/etc/pkg/repos/FreeBSD.conf`. For a system using `FreeBSD-ports`, override that tag instead. Alternatively, on supported releases:
+Save it as `/usr/local/etc/pkg/repos/FreeBSD.conf`. For a system using `FreeBSD-ports`, override that tag instead. Exclusive custom-repository use can also require disabling `FreeBSD-ports-kmods` on FreeBSD 15.x; otherwise kernel modules remain available from the official Quarterly repository. Alternatively, on supported releases:
 
 ```sh
 pkg repositories <repository> disable
@@ -220,20 +239,29 @@ The bootstrap shim uses `PACKAGESITE` before installed pkg repository configurat
 env PACKAGESITE='<approved-packagesite-url>' /usr/sbin/pkg bootstrap
 ```
 
-For a jail:
+For noninteractive operation, add `ASSUME_ALWAYS_YES=yes` to the environment. For a jail:
 
 ```sh
-jexec <jail> env PACKAGESITE='<approved-packagesite-url>' /usr/sbin/pkg bootstrap
+jexec <jail> env ASSUME_ALWAYS_YES=yes PACKAGESITE='<approved-packagesite-url>' /usr/sbin/pkg bootstrap
 ```
+
+`pkg -j <jail> install pkg` installs the pkg package into the jail so an in-jail `pkg` command is available. Host-side `pkg -j` operations do not require that package and do not bootstrap the host. Use the explicit `/usr/sbin/pkg` shim form above when the host has no installed pkg or when `PACKAGESITE` must be supplied directly to the bootstrap shim. Support for `pkg bootstrap` within installed pkg is version-dependent.
 
 Configure normal signed repositories after bootstrap. Preserve `ABI` in the bootstrap URL when the server is ABI-specific. Do not disable signature verification to make bootstrap succeed.
 
 ## Publish a Small Signed Repository
 
-Use ABI-compatible package archives and a valid `meta.conf` at the repository root. Create archives with `pkg create`, then generate the version 2 catalogue with `pkg repo`:
+Use ABI-compatible package archives and a valid `meta.conf` at the repository root. If no signing key exists, create one in a private directory and capture its public key:
 
 ```sh
-pkg repo /usr/local/pkg/internal <private-key-file>
+install -d -m 0700 /root/pkg-repo-keys
+pkg key --create -t rsa /root/pkg-repo-keys/internal > /root/internal.pub
+```
+
+`pkg key --create` overwrites an existing key file and writes the public key to standard output. Keep the private key off client systems and outside published repository content. Create archives with `pkg create`, then generate the version 2 catalogue with `pkg repo`:
+
+```sh
+pkg repo /usr/local/pkg/internal /root/pkg-repo-keys/internal
 ```
 
 Optional hash mode reorganizes packages under `Hashed/`; add symlinks for compatibility when appropriate:
@@ -242,7 +270,7 @@ Optional hash mode reorganizes packages under `Hashed/`; add symlinks for compat
 pkg repo -h -s /usr/local/pkg/internal <private-key-file>
 ```
 
-`data.pkg` is the primary catalogue. `packagesite.pkg` is generated for backward compatibility but is deprecated. Keep private signing keys off client systems and outside published repository content. Share the matching public key through a trusted channel and configure clients with `SIGNATURE_TYPE: PUBKEY`.
+`data.pkg` is the primary catalogue. `packagesite.pkg` is generated for backward compatibility but is deprecated. Share the matching public key through a trusted channel and configure clients with `SIGNATURE_TYPE: PUBKEY`.
 
 Use the full procedures in `pkg-repo(8)` and `pkg-repository(5)` for external signing, fingerprints, metadata fields, and production repository layout.
 

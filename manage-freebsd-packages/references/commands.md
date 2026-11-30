@@ -1,6 +1,6 @@
 # `pkg` Command Reference
 
-Use exact package names, origins, or versions for modifying commands. Replace angle-bracket placeholders before execution. Run host examples on the host; use `pkg -j <jail> ...` for a running jail or run the commands inside the jail.
+Use exact package names, origins, or versions for modifying commands. Replace angle-bracket placeholders before execution. Run host examples on the host; use `pkg -j <jail> ...` for a running jail or `jexec <jail> pkg ...` to run the jail's own pkg.
 
 Verify local syntax with `man pkg`, `pkg help <command>`, or `man pkg-<command>`. Options can differ between releases.
 
@@ -15,19 +15,32 @@ pkg -vv
 ```
 
 - The base-system `pkg(7)` shim bootstraps the real `pkg(8)` on first use.
-- `pkg -N` tests whether real pkg is installed without bootstrapping it.
-- `pkg bootstrap -f` fetches and installs pkg even when it is already installed.
+- `/usr/sbin/pkg -N` checks activation without bootstrapping. Its package count does not prove that the `pkg` package itself is installed.
+- `/usr/sbin/pkg bootstrap -f` fetches and installs pkg even when it is already installed.
+- Use `pkg info -e pkg`, and `pkg info -e pkg-devel` where applicable, to test package presence once pkg is available.
+- Support for `pkg bootstrap` within installed `pkg(8)` is version-dependent. The FreeBSD 15.1 manual documents a compatibility no-op, while tested pkg 2.7.5 and 2.9.2 rejected the subcommand. Use the explicit `/usr/sbin/pkg` shim form or verify `pkg help bootstrap` first.
 - `pkg -vv` shows resolved configuration as well as version information.
 - Use `env PACKAGESITE='<approved-bootstrap-url>' /usr/sbin/pkg bootstrap` only for a deliberate bootstrap source. Bootstrap verifies signatures when configured.
 
-Host-side jail forms require installed `pkg(8)` on the host:
+Host-side jail operations require installed `pkg(8)` on the host, but the jail does not need its own pkg package. Install it inside the jail only when an in-jail `pkg` command is wanted:
 
 ```sh
-pkg -j <jail> -N
-pkg -j <jail> bootstrap
+pkg -j <jail> info -e pkg
+pkg -j <jail> install pkg
 ```
 
-If the host has only the bootstrap shim, run `/usr/sbin/pkg -N` and `/usr/sbin/pkg bootstrap` from inside the jail instead.
+If the host has only the bootstrap shim, use the jail's shim:
+
+```sh
+jexec <jail> /usr/sbin/pkg -N
+jexec <jail> /usr/sbin/pkg bootstrap
+```
+
+For noninteractive bootstrap:
+
+```sh
+jexec <jail> env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap
+```
 
 ## Catalogue Updates
 
@@ -51,18 +64,18 @@ pkg rquery -U <format> <pattern>
 
 ```sh
 pkg search nginx
-pkg search -e nginx
+pkg search -e -S name nginx
 pkg search -i nginx
 pkg search -o nginx
 pkg search -f nginx
 pkg search -D nginx
-pkg search -x '^nginx$'
+pkg search -x -S name '^nginx$'
 pkg search -g 'nginx-*'
 pkg search -r <repository> nginx
 pkg search -U nginx
 ```
 
-Search examines repository catalogues, not installed state. Default matching is case-sensitive package-name regex matching; unanchored expressions match substrings. A term containing `/` defaults to origin search. Use `-e` for exact names, `-g` for globs, `-c` for comments, `-D` for descriptions, `-o` for origins, `-d` for dependencies, and `-R` for raw manifests.
+Search examines repository catalogues, not installed state. The default search field is `pkg-name` (name and version), with case-sensitive regular-expression matching unless changed. Unanchored expressions match substrings. A term containing `/` defaults to origin search. Use `-S name` for name-only exact, glob, or regular-expression matching. Use `-e` for exact matches, `-g` for globs, `-c` for comments, `-D` for descriptions, `-o` for origins, `-d` for dependencies, and `-R` for raw manifests.
 
 ## Inspect Installed Packages
 
@@ -300,13 +313,14 @@ Locks protect installed packages against reinstallation, upgrade, downgrade, or 
 ```sh
 pkg set -A 0 <package>
 pkg set -A 1 <package>
+pkg info -A <package>
 pkg annotate -A <package> owner platform-team
-pkg annotate -S <package>
+pkg annotate -S <package> owner
 pkg annotate -M <package> owner applications-team
 pkg annotate -D <package> owner
 ```
 
-`-A 0` marks a package manual and protects it from autoremove; `-A 1` marks it automatic. `pkg set` changes database metadata and has no documented dry-run option, so confirm the package first. `pkg annotate` stores freeform package annotations; `-A` adds, `-M` modifies, `-S` shows, and `-D` deletes.
+`-A 0` marks a package manual and protects it from autoremove; `-A 1` marks it automatic. `pkg info -A` shows all annotations. `pkg set` changes database metadata and has no documented dry-run option, so confirm the package first. `pkg annotate` stores freeform package annotations; `-A` adds, `-M` modifies, `-S` shows, and `-D` deletes. Modifying commands can prompt for confirmation; use `-y` only in approved automation.
 
 Do not rely on `pkg prime-list` or `pkg prime-origins` unless those aliases are defined in the target's pkg configuration. Use `pkg query -e '%a = 0' %o` for a portable manual-package origin list.
 
@@ -327,7 +341,7 @@ pkg add /root/pkg-export/<package>.pkg
 - `-f` selects archive format: `tzst`, `txz`, `tbz`, `tgz`, or `tar`; the default is `tzst`.
 - `pkg create` captures package files and package-database metadata. Back up configuration, databases, and runtime data separately.
 
-To publish a repository, stage ABI-compatible `.pkg` archives and the repository `meta.conf`, then generate the catalogue:
+To publish a repository, create a signing key if none exists with `pkg key --create -t rsa <private-key-file> > <public-key-file>`. Stage ABI-compatible `.pkg` archives and the repository `meta.conf`, then generate the catalogue:
 
 ```sh
 pkg repo /usr/local/pkg/<repository> <private-key-file>
@@ -338,8 +352,8 @@ Signing is strongly recommended. Distribute the corresponding public key or fing
 ## Troubleshooting Order
 
 1. **Wrong target:** Re-check `pkg -j`, the jail identity, and global `-r <rootdir>` before modifying anything.
-2. **Missing command:** Run `/usr/sbin/pkg -N`, then bootstrap from an approved source.
-3. **Repository mismatch:** Inspect `pkg -vv`, local repository files, enabled-state overrides, release, architecture, and `${ABI}` expansion.
+2. **Missing command:** Run `/usr/sbin/pkg -N` to check activation, then bootstrap from an approved source with `/usr/sbin/pkg bootstrap`. Use `pkg info -e pkg` to test package presence once pkg is available.
+3. **Repository mismatch:** Inspect `pkg -vv`, local repository files, enabled-state overrides, release, architecture, and `${ABI}` expansion. If host-side `pkg -j` reports a repository schema error, remember that it runs the host's pkg binary; refresh with the jail's own `jexec <jail> pkg update -f` or align the host and jail pkg versions.
 4. **Signature failure:** Stop. Verify the trusted key, catalogue URL, and release. Do not set `SIGNATURE_TYPE: NONE` to bypass it.
 5. **No package found:** Search exact names and origins, check enabled repositories, refresh catalogues, and inspect `pkg rquery -r <repository>`.
 6. **Unexpected version:** Remember that multiple repositories normally select the highest available version; use subcommand `-r <repository>` to constrain the source.
