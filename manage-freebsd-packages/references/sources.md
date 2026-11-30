@@ -31,12 +31,17 @@ Facts were checked on 2026-11-29 against the FreeBSD 15.1-RELEASE and Ports.quar
 - [`sysrc(8)` - jail-local rc.conf settings](https://man.freebsd.org/cgi/man.cgi?query=sysrc&sektion=8&manpath=FreeBSD+15.1-RELEASE+and+Ports.quarterly)
 - [`freebsd-base(7)` - base-system packages](https://man.freebsd.org/cgi/man.cgi?query=freebsd-base&sektion=7&manpath=FreeBSD+15.1-RELEASE+and+Ports.quarterly)
 
-## Upstream pkg Manual Sources
+## Upstream pkg Sources
 
 Release-hosted manual pages can lag the installed pkg package. Repository-selection behavior was also checked on 2026-11-29 against upstream pkg commit `7b995e76d2aee52aea006b5667bd01f1142553ca`:
 
 - [`pkg.conf(5)` - configuration and candidate selection](https://github.com/freebsd/pkg/blob/7b995e76d2aee52aea006b5667bd01f1142553ca/docs/pkg.conf.5)
 - [`pkg-repository(5)` - installed-repository retention and migration](https://github.com/freebsd/pkg/blob/7b995e76d2aee52aea006b5667bd01f1142553ca/docs/pkg-repository.5)
+
+Bootstrap compatibility behavior was checked against:
+
+- [`src/main.c` - installed-pkg bootstrap compatibility handler](https://github.com/freebsd/pkg/blob/7b995e76d2aee52aea006b5667bd01f1142553ca/src/main.c)
+- [`usr.sbin/pkg/pkg.c` - FreeBSD 15.1 base-system shim](https://github.com/freebsd/freebsd-src/blob/releng/15.1/usr.sbin/pkg/pkg.c)
 
 ## Package Operation Manual Pages
 
@@ -71,7 +76,7 @@ Release-hosted manual pages can lag the installed pkg package. Repository-select
 
 A disposable directory jail on FreeBSD 15.1-RELEASE-p3 amd64 was tested on 2026-11-29 with host pkg 2.7.5 and jail pkg 2.9.2. The test exercised host-side jail installation, in-jail shim bootstrap, repository inspection, exact search, install/query, upgrade previews, locks, checksums, audit, annotations, archive creation/reinstallation, deletion, and autoremove previews. It confirmed that exact name search needs `-S name`, `pkg annotate -S` needs a tag, and mixed host/jail pkg versions can make repository catalogues unreadable across targeting models.
 
-Bootstrap support is version-sensitive. The tested installed pkg versions rejected the `bootstrap` subcommand, while the fetched FreeBSD 15.1 `pkg(8)` manual documents it as a compatibility no-op. The skill therefore uses explicit `/usr/sbin/pkg` forms to invoke the base shim and requires local verification before using installed pkg's compatibility form.
+Installed `pkg(8)` accepts `bootstrap` as a compatibility command: without `-f` it reports that pkg is already installed, and with `-f` it delegates to `/usr/sbin/pkg bootstrap -f`. Upstream `src/main.c` contains the same handler at tags 2.5.1 through 2.9.4; installed pkg 2.7.5 and 2.5.1 were tested directly. `pkg help bootstrap` reports `'bootstrap' is not a valid command` because the compatibility handler runs before command-table lookup, so it cannot validate this command. The skill therefore uses explicit `/usr/sbin/pkg` forms for an actual bootstrap.
 
 Read-only inspection of the VM's shipped `/etc/pkg/FreeBSD.conf` confirmed the `FreeBSD-ports-kmods` definition and the `FreeBSD-base` fingerprint path `/usr/share/keys/pkgbase-${VERSION_MAJOR}`. Custom signed repositories, repository branch transitions, pkgbase and distribution-set upgrades, and service-jail shared-state behavior were not exercised.
 

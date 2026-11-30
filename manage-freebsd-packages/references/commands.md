@@ -9,16 +9,17 @@ Verify local syntax with `man pkg`, `pkg help <command>`, or `man pkg-<command>`
 ```sh
 /usr/sbin/pkg -N
 /usr/sbin/pkg bootstrap
+env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap
 /usr/sbin/pkg bootstrap -f
 pkg --version
 pkg -vv
 ```
 
-- The base-system `pkg(7)` shim bootstraps the real `pkg(8)` on first use.
+- The base-system `pkg(7)` shim bootstraps the real `pkg(8)` on first use. It refuses noninteractive bootstrap unless `ASSUME_ALWAYS_YES=yes` or `-y` is supplied.
 - `/usr/sbin/pkg -N` checks activation without bootstrapping. Its package count does not prove that the `pkg` package itself is installed.
 - `/usr/sbin/pkg bootstrap -f` fetches and installs pkg even when it is already installed.
 - Use `pkg info -e pkg`, and `pkg info -e pkg-devel` where applicable, to test package presence once pkg is available.
-- Support for `pkg bootstrap` within installed `pkg(8)` is version-dependent. The FreeBSD 15.1 manual documents a compatibility no-op, while tested pkg 2.7.5 and 2.9.2 rejected the subcommand. Use the explicit `/usr/sbin/pkg` shim form or verify `pkg help bootstrap` first.
+- Installed `pkg(8)` accepts `bootstrap` as a compatibility command. Without `-f` it prints `pkg(8) already installed, use -f to force.` and exits; with `-f` it delegates to `/usr/sbin/pkg bootstrap -f`. `pkg help bootstrap` does not list this handler and cannot validate it. Prefer the explicit `/usr/sbin/pkg` shim form for an actual bootstrap.
 - `pkg -vv` shows resolved configuration as well as version information.
 - Use `env PACKAGESITE='<approved-bootstrap-url>' /usr/sbin/pkg bootstrap` only for a deliberate bootstrap source. Bootstrap verifies signatures when configured.
 
@@ -353,7 +354,7 @@ Signing is strongly recommended. Distribute the corresponding public key or fing
 
 1. **Wrong target:** Re-check `pkg -j`, the jail identity, and global `-r <rootdir>` before modifying anything.
 2. **Missing command:** Run `/usr/sbin/pkg -N` to check activation, then bootstrap from an approved source with `/usr/sbin/pkg bootstrap`. Use `pkg info -e pkg` to test package presence once pkg is available.
-3. **Repository mismatch:** Inspect `pkg -vv`, local repository files, enabled-state overrides, release, architecture, and `${ABI}` expansion. If host-side `pkg -j` reports a repository schema error, remember that it runs the host's pkg binary; refresh with the jail's own `jexec <jail> pkg update -f` or align the host and jail pkg versions.
+3. **Repository mismatch:** Inspect `pkg -vv`, local repository files, enabled-state overrides, release, architecture, and `${ABI}` expansion. If host-side `pkg -j` reports a repository catalogue schema error, refresh with the same host pkg using `pkg -j <jail> update -f`, then continue using `pkg -j` for that jail. Do not refresh with the jail's older pkg merely to match it; that can recreate the mismatch. Alternatively, align the host and jail pkg versions and use the jail's own pkg consistently.
 4. **Signature failure:** Stop. Verify the trusted key, catalogue URL, and release. Do not set `SIGNATURE_TYPE: NONE` to bypass it.
 5. **No package found:** Search exact names and origins, check enabled repositories, refresh catalogues, and inspect `pkg rquery -r <repository>`.
 6. **Unexpected version:** Remember that multiple repositories normally select the highest available version; use subcommand `-r <repository>` to constrain the source.

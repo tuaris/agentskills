@@ -245,7 +245,7 @@ For noninteractive operation, add `ASSUME_ALWAYS_YES=yes` to the environment. Fo
 jexec <jail> env ASSUME_ALWAYS_YES=yes PACKAGESITE='<approved-packagesite-url>' /usr/sbin/pkg bootstrap
 ```
 
-`pkg -j <jail> install pkg` installs the pkg package into the jail so an in-jail `pkg` command is available. Host-side `pkg -j` operations do not require that package and do not bootstrap the host. Use the explicit `/usr/sbin/pkg` shim form above when the host has no installed pkg or when `PACKAGESITE` must be supplied directly to the bootstrap shim. Support for `pkg bootstrap` within installed pkg is version-dependent.
+`pkg -j <jail> install pkg` installs the pkg package into the jail so an in-jail `pkg` command is available. Host-side `pkg -j` operations require installed `pkg(8)` on the host but do not require or bootstrap jail-local pkg. If the host has only the shim, bootstrap the host first; once host `pkg(8)` is installed, `pkg -j` does not bootstrap either environment. Use the explicit `/usr/sbin/pkg` shim form above when the host has no installed pkg or when `PACKAGESITE` must be supplied directly to the bootstrap shim. Installed `pkg(8)` accepts `bootstrap` as a compatibility command, but the explicit shim form is clearer for an actual bootstrap.
 
 Configure normal signed repositories after bootstrap. Preserve `ABI` in the bootstrap URL when the server is ABI-specific. Do not disable signature verification to make bootstrap succeed.
 

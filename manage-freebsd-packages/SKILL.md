@@ -49,7 +49,7 @@ jls -j "$JAIL" name jid path
 pkg -j "$JAIL" info -a
 ```
 
-Use `pkg -j` for package operations on a running jail from the host. It requires installed `pkg(8)` on the host and runs the host's pkg binary against the jail database. The jail does not need its own pkg package for host-side operations. Use plain `jexec <jail> pkg <command>` to run the jail's own pkg, especially when the host and jail pkg versions differ. Do not combine global `-j` and global `-r`; reserve global `-r` for an installation root such as the documented pkgbase jail workflow.
+Use `pkg -j` for package operations on a running jail from the host. It requires installed `pkg(8)` on the host and runs the host's pkg binary against the jail database. The jail does not need its own pkg package for host-side operations. Use plain `jexec <jail> pkg <command>` to run the jail's own pkg when it is installed, especially when the host and jail pkg versions differ. Do not combine global `-j` and global `-r`; reserve global `-r` for an installation root such as the documented pkgbase jail workflow.
 
 ## Bootstrap `pkg`
 
@@ -58,9 +58,10 @@ Invoke the base-system shim explicitly:
 ```sh
 /usr/sbin/pkg -N
 /usr/sbin/pkg bootstrap
+env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap
 ```
 
-`/usr/sbin/pkg -N` checks activation without bootstrapping. Its package count does not prove that the `pkg` package itself is installed. Once pkg is available, use `pkg info -e pkg`, and `pkg info -e pkg-devel` where applicable, to test package presence.
+For noninteractive bootstrap, set `ASSUME_ALWAYS_YES=yes`; the shim otherwise refuses when stdin is not a tty. `/usr/sbin/pkg -N` checks activation without bootstrapping. Its package count does not prove that the `pkg` package itself is installed. Once pkg is available, use `pkg info -e pkg`, and `pkg info -e pkg-devel` where applicable, to test package presence.
 
 Host-side jail operations require installed `pkg(8)` on the host but do not require jail-local pkg. If the host has only the bootstrap shim, bootstrap the host with the commands above before using `pkg -j`; do not bootstrap the jail merely to enable host-side operations. Install pkg inside the jail only when an in-jail `pkg` command is wanted:
 
@@ -76,7 +77,7 @@ jexec "$JAIL" /usr/sbin/pkg -N
 jexec "$JAIL" /usr/sbin/pkg bootstrap
 ```
 
-For noninteractive in-jail bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent, so verify `pkg help bootstrap` before using that form. After jail-local bootstrap, prefer the jail's own pkg with `jexec "$JAIL" pkg ...` when its version differs from the host's.
+For noninteractive in-jail bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`. Installed `pkg(8)` accepts `bootstrap` as a compatibility command: without `-f` it reports that pkg is already installed, and with `-f` it delegates to `/usr/sbin/pkg bootstrap -f`. `pkg help bootstrap` does not list this handler and cannot validate it. After jail-local bootstrap, prefer the jail's own pkg with `jexec "$JAIL" pkg ...` when its version differs from the host's.
 
 Use `PACKAGESITE` only for an explicitly approved bootstrap source. Prefer a repository configuration with signature verification. Do not confuse the base-system `pkg(7)` bootstrap shim with the installed `pkg(8)` command or its `pkg add` subcommand.
 

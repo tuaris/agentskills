@@ -11,7 +11,7 @@ The host and each filesystem-rooted jail have independent package databases, rep
 | Manage an offline installation root | `pkg -r <root-directory> <command>` |
 | Manage a repository for one subcommand | `pkg <command> -r <repository-tag>` |
 
-`pkg -j` matches a running jail's `jls` name or JID and runs the host's pkg binary against the jail database. The jail does not need its own pkg package for these operations. Use plain `jexec <jail> pkg <command>` to run the jail's own pkg. Prefer the in-jail form when host and jail pkg versions differ; mixed versions can produce package-database or repository-schema errors. Use one targeting model per package operation.
+`pkg -j` matches a running jail's `jls` name or JID and runs the host's pkg binary against the jail database. The jail does not need its own pkg package for these operations. Use plain `jexec <jail> pkg <command>` to run the jail's own pkg when it is installed. Prefer the in-jail form when host and jail pkg versions differ; mixed versions can produce repository catalogue schema errors. The local package database schema is compatible within its major version. Use one targeting model per package operation.
 
 Do not combine global `-j` and global `-r`. Global `-r` selects an installation root, while subcommand `-r` selects a repository.
 
@@ -35,7 +35,7 @@ Run the host form on a non-jailed host. For a running jail, use the host-side fo
 | Preview autoremove | `pkg autoremove -n` | `pkg -j "$JAIL" autoremove -n` | `pkg autoremove -n` |
 | Lock | `pkg lock <package>` | `pkg -j "$JAIL" lock <package>` | `pkg lock <package>` |
 
-The host-side jail forms require installed `pkg(8)` on the host, but the jail does not need its own pkg package. If the host has only the bootstrap shim, bootstrap the host with `/usr/sbin/pkg bootstrap` before using `pkg -j`; do not bootstrap the jail merely to enable host-side operations. To install pkg inside the jail so `jexec` can run it:
+The host-side jail forms require installed `pkg(8)` on the host, but the jail does not need its own pkg package. If the host has only the bootstrap shim, bootstrap the host with `/usr/sbin/pkg bootstrap` before using `pkg -j`; for noninteractive use, run `env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. Do not bootstrap the jail merely to enable host-side operations. To install pkg inside the jail so `jexec` can run it:
 
 ```sh
 pkg -j "$JAIL" info -e pkg
@@ -49,7 +49,7 @@ jexec "$JAIL" /usr/sbin/pkg -N
 jexec "$JAIL" /usr/sbin/pkg bootstrap
 ```
 
-For noninteractive in-jail bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent.
+For noninteractive in-jail bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`. Installed `pkg(8)` accepts `bootstrap` as a compatibility command: without `-f` it reports that pkg is already installed, and with `-f` it delegates to `/usr/sbin/pkg bootstrap -f`. `pkg help bootstrap` does not list this handler and cannot validate it.
 
 Set the jail name or JID and confirm it:
 
@@ -57,10 +57,12 @@ Set the jail name or JID and confirm it:
 JAIL=web
 jls -j "$JAIL" name jid path
 pkg -j "$JAIL" info -a
-jexec "$JAIL" pkg info -a
+if pkg -j "$JAIL" info -e pkg; then
+    jexec "$JAIL" pkg info -a
+fi
 ```
 
-Confirm that the reported name or JID and both inventories belong to the intended jail before modifying it. The two inventory commands also reveal whether the host and jail pkg versions can read the same database cleanly.
+Confirm that the reported name or JID and the host-side inventory belong to the intended jail before modifying it. Run the optional in-jail inventory only when jail-local pkg is installed; it is not required for host-side operations.
 
 ## Repository and Configuration Placement
 
