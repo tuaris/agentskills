@@ -118,7 +118,11 @@ version_from_name() {
 
 is_installed() {
     path="${SERVER_DATA_DIR}/zed-remote-server-${CHANNEL}-$1"
-    [ -x "${path}" ] && "${path}" version >/dev/null 2>&1
+    [ -x "${path}" ] || return 1
+    # Linuxulator can run Zed's Linux server far enough to answer `version`.
+    # Only a native FreeBSD ELF is a valid installation for this helper.
+    file -L -b "${path}" 2>/dev/null | grep -q 'FreeBSD' || return 1
+    "${path}" version >/dev/null 2>&1
 }
 
 # Older helpers linked the staged name into BUILD_ROOT. Preserve a working

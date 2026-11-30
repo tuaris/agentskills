@@ -68,8 +68,10 @@ The helper will:
 4. Build `remote_server` in release mode and read Cargo's JSON output to locate
    the executable, so upstream binary renames do not break installation.
 5. Strip debug symbols and install a real file at
-   `~/.zed_server/zed-remote-server-stable-<full-version>`. The new binary must
-   pass `version` before an atomic rename places it at the final path.
+   `~/.zed_server/zed-remote-server-stable-<full-version>`. Installed executables
+   must identify as native FreeBSD ELF files and pass `version`, so Linuxulator
+   cannot make a downloaded Linux server look valid. The new binary is placed
+   at the final path with an atomic rename.
 6. Remove the unusable Linux download for that version if a failed connection
    left one behind.
 
