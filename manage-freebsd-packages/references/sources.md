@@ -10,7 +10,7 @@ Facts were checked on 2026-11-29 against the FreeBSD 15.1-RELEASE and Ports.quar
   - Repository configuration and poudriere clients.
   - Install, query, upgrade, audit, removal, automatic packages, cache cleanup, and locks.
 - [Chapter 17: Jails](https://docs.freebsd.org/en/books/handbook/jails/)
-  - `pkg -j` and `jexec -l` administration models.
+  - Host-side `pkg -j` jail administration and ordinary in-jail commands.
   - Distribution-set, source-built, and pkgbase jail updates.
   - Major jail upgrades and forced package rebuilds.
   - `.pkgnew`, `.pkgsave`, and the prohibition on `etcupdate` for pkgbase.

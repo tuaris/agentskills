@@ -8,21 +8,20 @@ The host and each filesystem-rooted jail have independent package databases, rep
 | --- | --- |
 | Manage host packages | `pkg <command>` |
 | Manage a running jail from the host | `pkg -j <jail-name-or-jid> <command>` |
-| Run the jail's own pkg command | `jexec -l <jail-name-or-jid> pkg <command>` |
 | Manage an offline installation root | `pkg -r <root-directory> <command>` |
 | Manage a repository for one subcommand | `pkg <command> -r <repository-tag>` |
 
-`pkg -j` matches a running jail's `jls` name or JID. `jexec` executes a command inside an existing jail; `-l` discards the host environment except selected login variables and sets a clean path. Use one model per operation.
+`pkg -j` matches a running jail's `jls` name or JID. Use plain `jexec <jail> <command>` only for commands that must run inside the jail. Use one targeting model per package operation.
 
 Do not combine global `-j` and global `-r`. Global `-r` selects an installation root, while subcommand `-r` selects a repository.
 
 ## Paired Routine Operations
 
-Run the host form on a non-jailed host. Run either jail form from the host; do not run both.
+Run the host form on a non-jailed host. For a running jail, use the host-side form or execute the inside-jail form from a jail shell; do not run both.
 
 | Operation | Host | Running jail from host | Inside jail |
 | --- | --- | --- | --- |
-| Bootstrap | `/usr/sbin/pkg bootstrap` | `jexec -l "$JAIL" /usr/sbin/pkg bootstrap` | `/usr/sbin/pkg bootstrap` |
+| Bootstrap | `/usr/sbin/pkg bootstrap` | `pkg -j "$JAIL" bootstrap` | `/usr/sbin/pkg bootstrap` |
 | Inspect | `pkg info -a` | `pkg -j "$JAIL" info -a` | `pkg info -a` |
 | Update catalogues | `pkg update` | `pkg -j "$JAIL" update` | `pkg update` |
 | Search | `pkg search <pattern>` | `pkg -j "$JAIL" search <pattern>` | `pkg search <pattern>` |
@@ -37,16 +36,17 @@ Run the host form on a non-jailed host. Run either jail form from the host; do n
 | Preview autoremove | `pkg autoremove -n` | `pkg -j "$JAIL" autoremove -n` | `pkg autoremove -n` |
 | Lock | `pkg lock <package>` | `pkg -j "$JAIL" lock <package>` | `pkg lock <package>` |
 
+The host-side jail forms require installed `pkg(8)` on the host. If the host has only the bootstrap shim, run `/usr/sbin/pkg -N` and `/usr/sbin/pkg bootstrap` from inside the jail before using ordinary package commands there.
+
 Set the jail name or JID and confirm it:
 
 ```sh
 JAIL=web
 jls name jid
 pkg -j "$JAIL" info -a
-jexec -l "$JAIL" pkg info -a
 ```
 
-Use the second command as an independent confirmation that both targeting methods reach the same jail package database.
+Confirm that the reported name or JID and installed inventory belong to the intended jail before modifying it.
 
 ## Repository and Configuration Placement
 
@@ -55,9 +55,9 @@ For filesystem-rooted jails, repository definitions live under the jail's `/etc/
 Configure the jail locally:
 
 ```sh
-jexec -l "$JAIL" mkdir -p /usr/local/etc/pkg/repos
-jexec -l "$JAIL" vi /usr/local/etc/pkg/repos/Internal.conf
-jexec -l "$JAIL" pkg update
+jexec "$JAIL" mkdir -p /usr/local/etc/pkg/repos
+jexec "$JAIL" vi /usr/local/etc/pkg/repos/Internal.conf
+pkg -j "$JAIL" update
 ```
 
 For filesystem-rooted jails, do not edit the host's repository file and expect the jail to inherit it. Copy trust material through a separate trusted transfer, and verify it inside the jail.
@@ -67,8 +67,8 @@ For filesystem-rooted jails, do not edit the host's repository file and expect t
 Package transactions and service state are separate. Inspect affected services inside the jail:
 
 ```sh
-jexec -l "$JAIL" service <service> status
-jexec -l "$JAIL" service <service> restart
+jexec "$JAIL" service <service> status
+jexec "$JAIL" service <service> restart
 ```
 
 Where supported, manage from the host with:
@@ -187,11 +187,11 @@ Review and reconcile these files manually. Preserve local changes before removin
 
 ## pkgbase Jail Updates
 
-For a running pkgbase jail, execute ordinary pkg commands inside it:
+For a running pkgbase jail, execute ordinary pkg commands from the host or inside the jail:
 
 ```sh
-jexec -l "$JAIL" pkg update
-jexec -l "$JAIL" pkg upgrade
+pkg -j "$JAIL" update
+pkg -j "$JAIL" upgrade
 service jail restart "$JAIL"
 ```
 
@@ -243,9 +243,9 @@ pkg lock -l
 For a jail, confirm from the host:
 
 ```sh
-jexec -l "$JAIL" freebsd-version -u
-jexec -l "$JAIL" pkg check -sa
-jexec -l "$JAIL" service <service> status
+jexec "$JAIL" freebsd-version -u
+pkg -j "$JAIL" check -sa
+jexec "$JAIL" service <service> status
 ```
 
 Check application health, repository selection, configuration merges, and host/jail release compatibility before declaring success.

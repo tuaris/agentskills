@@ -1,6 +1,6 @@
 # `pkg` Command Reference
 
-Use exact package names, origins, or versions for modifying commands. Replace angle-bracket placeholders before execution. Run host examples on the host; use `pkg -j <jail> ...` or `jexec -l <jail> pkg ...` for a running jail.
+Use exact package names, origins, or versions for modifying commands. Replace angle-bracket placeholders before execution. Run host examples on the host; use `pkg -j <jail> ...` for a running jail or run the commands inside the jail.
 
 Verify local syntax with `man pkg`, `pkg help <command>`, or `man pkg-<command>`. Options can differ between releases.
 
@@ -20,12 +20,14 @@ pkg -vv
 - `pkg -vv` shows resolved configuration as well as version information.
 - Use `env PACKAGESITE='<approved-bootstrap-url>' /usr/sbin/pkg bootstrap` only for a deliberate bootstrap source. Bootstrap verifies signatures when configured.
 
-Jail forms:
+Host-side jail forms require installed `pkg(8)` on the host:
 
 ```sh
-jexec -l <jail> /usr/sbin/pkg -N
-jexec -l <jail> /usr/sbin/pkg bootstrap
+pkg -j <jail> -N
+pkg -j <jail> bootstrap
 ```
+
+If the host has only the bootstrap shim, run `/usr/sbin/pkg -N` and `/usr/sbin/pkg bootstrap` from inside the jail instead.
 
 ## Catalogue Updates
 
@@ -335,7 +337,7 @@ Signing is strongly recommended. Distribute the corresponding public key or fing
 
 ## Troubleshooting Order
 
-1. **Wrong target:** Re-check `pkg -j`, `jexec -l`, and global `-r <rootdir>` before modifying anything.
+1. **Wrong target:** Re-check `pkg -j`, the jail identity, and global `-r <rootdir>` before modifying anything.
 2. **Missing command:** Run `/usr/sbin/pkg -N`, then bootstrap from an approved source.
 3. **Repository mismatch:** Inspect `pkg -vv`, local repository files, enabled-state overrides, release, architecture, and `${ABI}` expansion.
 4. **Signature failure:** Stop. Verify the trusted key, catalogue URL, and release. Do not set `SIGNATURE_TYPE: NONE` to bypass it.

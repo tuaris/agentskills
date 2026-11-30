@@ -196,11 +196,11 @@ Each filesystem-rooted running jail reads repository files from its own filesyst
 Create and edit the jail-local file:
 
 ```sh
-jexec -l <jail> mkdir -p /usr/local/etc/pkg/repos /usr/local/etc/pkg/keys
-jexec -l <jail> vi /usr/local/etc/pkg/repos/Internal.conf
-jexec -l <jail> install -m 0644 /root/internal.pub /usr/local/etc/pkg/keys/internal.pub
-jexec -l <jail> pkg update -r Internal
-jexec -l <jail> pkg -vv
+jexec <jail> mkdir -p /usr/local/etc/pkg/repos /usr/local/etc/pkg/keys
+jexec <jail> vi /usr/local/etc/pkg/repos/Internal.conf
+jexec <jail> install -m 0644 /root/internal.pub /usr/local/etc/pkg/keys/internal.pub
+pkg -j <jail> update -r Internal
+pkg -j <jail> -vv
 ```
 
 Place `/root/internal.pub` inside the jail through an approved transfer method first. Alternatively, use host-side targeting after configuring the jail:
@@ -223,7 +223,7 @@ env PACKAGESITE='<approved-packagesite-url>' /usr/sbin/pkg bootstrap
 For a jail:
 
 ```sh
-jexec -l <jail> env PACKAGESITE='<approved-packagesite-url>' /usr/sbin/pkg bootstrap
+jexec <jail> env PACKAGESITE='<approved-packagesite-url>' /usr/sbin/pkg bootstrap
 ```
 
 Configure normal signed repositories after bootstrap. Preserve `ABI` in the bootstrap URL when the server is ABI-specific. Do not disable signature verification to make bootstrap succeed.

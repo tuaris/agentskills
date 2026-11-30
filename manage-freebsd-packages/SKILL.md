@@ -37,7 +37,6 @@ Use one targeting model per command:
 | --- | --- |
 | Host or non-jailed system | `pkg <command>` |
 | Running jail from the host | `pkg -j <jail-name-or-jid> <command>` |
-| Execute `pkg` inside a running jail | `jexec -l <jail-name-or-jid> pkg <command>` |
 | Inside a jail | `pkg <command>` |
 | Offline installation root | `pkg -r <root-directory> <command>` |
 | Select a repository for a subcommand | `pkg <command> -r <repository-tag>` |
@@ -48,10 +47,9 @@ Set and verify the jail target:
 JAIL=web
 jls name jid
 pkg -j "$JAIL" info -a
-jexec -l "$JAIL" pkg info -a
 ```
 
-The two jail commands are alternatives, not cumulative steps. `pkg -j` requires a running jail. `jexec -l` runs a command in the jail with a clean environment. Do not combine global `-j` and global `-r`; reserve global `-r` for an installation root such as the documented pkgbase jail workflow.
+Use `pkg -j` for package operations on a running jail from the host. It requires installed `pkg(8)` on the host. Use plain `jexec <jail> <command>` only when a command must run inside the jail. Do not combine global `-j` and global `-r`; reserve global `-r` for an installation root such as the documented pkgbase jail workflow.
 
 ## Bootstrap `pkg`
 
@@ -64,10 +62,14 @@ Check without installing, then bootstrap when needed:
 
 For a jail:
 
+From the host, when installed `pkg(8)` is available:
+
 ```sh
-jexec -l "$JAIL" /usr/sbin/pkg -N
-jexec -l "$JAIL" /usr/sbin/pkg bootstrap
+pkg -j "$JAIL" -N
+pkg -j "$JAIL" bootstrap
 ```
+
+If the host has only the bootstrap shim, run `/usr/sbin/pkg -N` and `/usr/sbin/pkg bootstrap` from inside the jail instead.
 
 Use `PACKAGESITE` only for an explicitly approved bootstrap source. Prefer a repository configuration with signature verification. Do not confuse the base-system `pkg(7)` bootstrap shim with the installed `pkg(8)` command or its `pkg add` subcommand.
 
@@ -82,7 +84,7 @@ pkg info -a
 pkg query '%n %v %o auto=%a locked=%k repo=%R'
 ```
 
-Use `pkg repositories -l` for names alone where supported. Inspect the target jail with `pkg -j "$JAIL" -vv` or `jexec -l "$JAIL" pkg -vv`.
+Use `pkg repositories -l` for names alone where supported. Inspect the target jail with `pkg -j "$JAIL" -vv`.
 
 Refresh catalogues explicitly before a controlled maintenance window:
 
@@ -106,16 +108,11 @@ pkg install curl
 
 Use exact package names, origins, or versions when a name is ambiguous. Use `pkg search -o` to display origins and `pkg rquery` to inspect remote versions.
 
-For a running jail, use either form:
+For a running jail, use the host-side form:
 
 ```sh
 pkg -j "$JAIL" install -n curl
 pkg -j "$JAIL" install curl
-```
-
-```sh
-jexec -l "$JAIL" pkg install -n curl
-jexec -l "$JAIL" pkg install curl
 ```
 
 Useful install controls include:
@@ -153,7 +150,7 @@ pkg -j "$JAIL" upgrade -n -U
 pkg -j "$JAIL" upgrade
 ```
 
-Alternatively, execute the ordinary commands with `jexec -l "$JAIL" pkg ...`.
+The same commands can be run inside the jail without global `-j`.
 
 Use Quarterly for security fixes, bug fixes, and non-feature updates; use Latest for newer upstream versions. Do not silently switch branches. Inspect and update repository configuration as described in [repositories.md](references/repositories.md).
 
@@ -260,8 +257,8 @@ pkg create -a -o /root/pkg-export
 Inspect and restart affected services inside the jail:
 
 ```sh
-jexec -l "$JAIL" service <service> status
-jexec -l "$JAIL" service <service> restart
+jexec "$JAIL" service <service> status
+jexec "$JAIL" service <service> restart
 ```
 
 From the host, use `service -j "$JAIL" <service> status` where supported. Treat service enablement and package installation as separate decisions.
