@@ -22,21 +22,21 @@ pkg -vv
 - `pkg -vv` shows resolved configuration as well as version information.
 - Use `env PACKAGESITE='<approved-bootstrap-url>' /usr/sbin/pkg bootstrap` only for a deliberate bootstrap source. Bootstrap verifies signatures when configured.
 
-Host-side jail operations require installed `pkg(8)` on the host, but the jail does not need its own pkg package. Install it inside the jail only when an in-jail `pkg` command is wanted:
+Host-side jail operations require installed `pkg(8)` on the host, but the jail does not need its own pkg package. If the host has only the bootstrap shim, bootstrap the host with `/usr/sbin/pkg bootstrap` before using `pkg -j`; do not bootstrap the jail merely to enable host-side operations. Install pkg inside the jail only when an in-jail `pkg` command is wanted:
 
 ```sh
 pkg -j <jail> info -e pkg
 pkg -j <jail> install pkg
 ```
 
-If the host has only the bootstrap shim, use the jail's shim:
+To invoke the jail's shim directly for an intentional in-jail bootstrap:
 
 ```sh
 jexec <jail> /usr/sbin/pkg -N
 jexec <jail> /usr/sbin/pkg bootstrap
 ```
 
-For noninteractive bootstrap:
+For noninteractive in-jail bootstrap:
 
 ```sh
 jexec <jail> env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap
@@ -75,7 +75,7 @@ pkg search -r <repository> nginx
 pkg search -U nginx
 ```
 
-Search examines repository catalogues, not installed state. The default search field is `pkg-name` (name and version), with case-sensitive regular-expression matching unless changed. Unanchored expressions match substrings. A term containing `/` defaults to origin search. Use `-S name` for name-only exact, glob, or regular-expression matching. Use `-e` for exact matches, `-g` for globs, `-c` for comments, `-D` for descriptions, `-o` for origins, `-d` for dependencies, and `-R` for raw manifests.
+Search examines repository catalogues, not installed state. The default search field is `pkg-name` (name and version), with case-sensitive regular-expression matching unless changed. Unanchored expressions match substrings. A term containing `/` defaults to origin search. Use `-S name` for name-only exact, glob, or regular-expression matching. Use `-e` for an exact `name-version` such as `curl-8.23.0`, or `-e -S name` for an exact package name. Use `-g` for globs, `-c` for comments, `-D` for descriptions, `-o` for origins, `-d` for dependencies, and `-R` for raw manifests.
 
 ## Inspect Installed Packages
 

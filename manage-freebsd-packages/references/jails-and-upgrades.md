@@ -35,21 +35,21 @@ Run the host form on a non-jailed host. For a running jail, use the host-side fo
 | Preview autoremove | `pkg autoremove -n` | `pkg -j "$JAIL" autoremove -n` | `pkg autoremove -n` |
 | Lock | `pkg lock <package>` | `pkg -j "$JAIL" lock <package>` | `pkg lock <package>` |
 
-The host-side jail forms require installed `pkg(8)` on the host, but the jail does not need its own pkg package. To install pkg inside the jail so `jexec` can run it:
+The host-side jail forms require installed `pkg(8)` on the host, but the jail does not need its own pkg package. If the host has only the bootstrap shim, bootstrap the host with `/usr/sbin/pkg bootstrap` before using `pkg -j`; do not bootstrap the jail merely to enable host-side operations. To install pkg inside the jail so `jexec` can run it:
 
 ```sh
 pkg -j "$JAIL" info -e pkg
 pkg -j "$JAIL" install pkg
 ```
 
-If the host has only the bootstrap shim, or the jail's shim must be invoked directly, use:
+To invoke the jail's base-system shim directly for an intentional in-jail bootstrap, use:
 
 ```sh
 jexec "$JAIL" /usr/sbin/pkg -N
 jexec "$JAIL" /usr/sbin/pkg bootstrap
 ```
 
-For noninteractive bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent.
+For noninteractive in-jail bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent.
 
 Set the jail name or JID and confirm it:
 

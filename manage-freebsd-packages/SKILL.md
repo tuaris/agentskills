@@ -62,21 +62,21 @@ Invoke the base-system shim explicitly:
 
 `/usr/sbin/pkg -N` checks activation without bootstrapping. Its package count does not prove that the `pkg` package itself is installed. Once pkg is available, use `pkg info -e pkg`, and `pkg info -e pkg-devel` where applicable, to test package presence.
 
-Host-side jail operations require installed `pkg(8)` on the host but do not require jail-local pkg. Install pkg inside the jail only when an in-jail `pkg` command is wanted:
+Host-side jail operations require installed `pkg(8)` on the host but do not require jail-local pkg. If the host has only the bootstrap shim, bootstrap the host with the commands above before using `pkg -j`; do not bootstrap the jail merely to enable host-side operations. Install pkg inside the jail only when an in-jail `pkg` command is wanted:
 
 ```sh
 pkg -j "$JAIL" info -e pkg
 pkg -j "$JAIL" install pkg
 ```
 
-If the host has only the bootstrap shim, use the jail's base-system shim:
+To invoke the jail's base-system shim directly for an intentional in-jail bootstrap:
 
 ```sh
 jexec "$JAIL" /usr/sbin/pkg -N
 jexec "$JAIL" /usr/sbin/pkg bootstrap
 ```
 
-For noninteractive bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent, so verify `pkg help bootstrap` before using that form. After bootstrap, prefer the jail's own pkg with `jexec "$JAIL" pkg ...` when its version differs from the host's.
+For noninteractive in-jail bootstrap, use `jexec "$JAIL" env ASSUME_ALWAYS_YES=yes /usr/sbin/pkg bootstrap`. The explicit `/usr/sbin/pkg` path invokes `pkg(7)`; support for `pkg bootstrap` within installed `pkg(8)` is version-dependent, so verify `pkg help bootstrap` before using that form. After jail-local bootstrap, prefer the jail's own pkg with `jexec "$JAIL" pkg ...` when its version differs from the host's.
 
 Use `PACKAGESITE` only for an explicitly approved bootstrap source. Prefer a repository configuration with signature verification. Do not confuse the base-system `pkg(7)` bootstrap shim with the installed `pkg(8)` command or its `pkg add` subcommand.
 

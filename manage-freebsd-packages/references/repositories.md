@@ -157,7 +157,7 @@ pkg rquery -r Internal '%n %v %R' <pattern>
 pkg update -r Internal
 ```
 
-FreeBSD 15.1 documents `CONSERVATIVE_UPGRADE=YES`, the default, as giving as much priority as possible to the repository recorded on the installed package. Setting it to `NO` allows normal repository priority and newest-version selection to govern. Check the target's `pkg.conf(5)` and `pkg-repository(5)` rather than assuming repository stickiness across pkg versions or dependency scenarios.
+Current upstream pkg documentation states that an installed package remains tied to the repository recorded in its `repository` annotation regardless of `CONSERVATIVE_UPGRADE`. The setting chooses among candidate repositories: `YES` prefers repository priority, or the newest version when priorities are unset; `NO` prefers the newest version and uses priority to break same-version ties. It does not move an installed package between repositories. Release-hosted FreeBSD manual pages can lag upstream pkg documentation, so verify the target's local `pkg.conf(5)` and `pkg-repository(5)` before relying on this behavior.
 
 To deliberately move an installed package to another repository, preview and use an explicit source:
 

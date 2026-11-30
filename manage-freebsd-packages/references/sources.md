@@ -31,6 +31,13 @@ Facts were checked on 2026-11-29 against the FreeBSD 15.1-RELEASE and Ports.quar
 - [`sysrc(8)` - jail-local rc.conf settings](https://man.freebsd.org/cgi/man.cgi?query=sysrc&sektion=8&manpath=FreeBSD+15.1-RELEASE+and+Ports.quarterly)
 - [`freebsd-base(7)` - base-system packages](https://man.freebsd.org/cgi/man.cgi?query=freebsd-base&sektion=7&manpath=FreeBSD+15.1-RELEASE+and+Ports.quarterly)
 
+## Upstream pkg Manual Sources
+
+Release-hosted manual pages can lag the installed pkg package. Repository-selection behavior was also checked on 2026-11-29 against upstream pkg commit `7b995e76d2aee52aea006b5667bd01f1142553ca`:
+
+- [`pkg.conf(5)` - configuration and candidate selection](https://github.com/freebsd/pkg/blob/7b995e76d2aee52aea006b5667bd01f1142553ca/docs/pkg.conf.5)
+- [`pkg-repository(5)` - installed-repository retention and migration](https://github.com/freebsd/pkg/blob/7b995e76d2aee52aea006b5667bd01f1142553ca/docs/pkg-repository.5)
+
 ## Package Operation Manual Pages
 
 - [`pkg-add(8)`](https://man.freebsd.org/cgi/man.cgi?query=pkg-add&sektion=8&manpath=FreeBSD+15.1-RELEASE+and+Ports.quarterly) - local and remote package archives.
