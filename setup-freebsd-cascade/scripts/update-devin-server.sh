@@ -8,9 +8,10 @@
 # matches the client's embedded commit so it runs under the Linux ABI layer.
 #
 # How it works:
-#   * When you click "Connect" from the Devin client, the remote bootstrap
-#     creates an empty   ~/.devin-server/bin/<commit>/   directory and then
-#     fails with "freebsd needs manual installation of remote extension host".
+#   * Install the Devin uname shim with setup-devin-uname-shim first, so the
+#     client bootstrap selects the Linux REH platform.
+#   * When you click "Connect", the remote bootstrap creates an empty
+#     ~/.devin-server/bin/<commit>/ directory for the pending install.
 #   * This script detects that <commit>, asks the CDN manifest for the exact
 #     download URL + checksum + version, installs it, then you reconnect.
 #
