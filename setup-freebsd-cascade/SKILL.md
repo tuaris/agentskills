@@ -110,41 +110,71 @@ sudo pkg install -y linux_base-rl9
 sudo service linux restart
 ```
 
-## Step 7: Manually Install the Devin Server
+## Step 7: Install the Devin uname Shim
 
-Devin does NOT auto-install on FreeBSD; a connection attempt fails with `Error freebsd needs manual installation of remote extension host`. Get the commit ID and version from Devin's connection logs:
+Current Devin OpenSSH clients detect FreeBSD and request a nonexistent
+`freebsd-reh-x64` manifest. Mandatory checksum verification then aborts the
+connection before the installed Linux server can be reused. The Devin-only
+shim makes that bootstrap select the Linux REH platform without changing the
+host's identity for other commands.
 
-1. Attempt to connect with Devin
-2. Open Output panel (Ctrl+Shift+U)
-3. Select "Remote-SSH" from dropdown
-4. Look for `DISTRO_COMMIT` and `DISTRO_WINDSURF_VERSION`
-
-Then run on the FreeBSD host:
+The shared `~/.local/share/vscode-shim/uname` must already be installed. Copy
+both Devin scripts into `~/bin` on the FreeBSD host, then run the setup script:
 
 ```bash
-COMMIT_ID="<commit_id_from_logs>"
-VERSION="<version_from_logs>"
-
-mkdir -p ~/.devin-server/bin/${COMMIT_ID}
-cd ~/.devin-server/bin/${COMMIT_ID}
-
-curl -L -o devin-server.tar.gz \
-  "https://windsurf-stable.codeiumdata.com/linux-reh-x64/stable/${COMMIT_ID}/devin-reh-linux-x64-${VERSION}.tar.gz"
-
-tar -xzf devin-server.tar.gz --strip-components=1
-rm devin-server.tar.gz
+install -m 755 scripts/setup-devin-uname-shim.sh ~/bin/setup-devin-uname-shim
+install -m 755 scripts/devin-uname-shim.sh ~/bin/devin-uname-shim
+~/bin/setup-devin-uname-shim
 ```
 
-## Step 8: Verify Server Works
+The setup script installs `~/.local/share/devin-shim/uname` and the fish PATH
+hook `~/.config/fish/conf.d/11-devin-shim.fish`. Existing files are backed up
+before replacement. It verifies all three cases before reporting success:
+
+- Devin's `bash -s` bootstrap `uname -s` returns `Linux`.
+- An unrelated `bash -c` `uname -s` returns `FreeBSD`.
+- Devin's `bash -s` bootstrap `uname -m` remains `amd64`.
+
+Devin pipes its installation script into `bash -s`, so the script contents are
+not present in the parent command line. The Linux answer therefore requires the
+parent command to be exactly `bash -s` and the invocation to be exactly
+`uname -s`. This can affect other remote `bash -s` scripts that call `uname -s`;
+all other calls delegate to the shared shim. Checksum verification stays
+enabled. Reconnect from a new SSH session after running the setup script.
+
+## Step 8: Install the Devin Update Helper and Server
+
+Install `scripts/update-devin-server.sh` as `~/bin/update-devin-server` and make
+it executable:
 
 ```bash
-~/.devin-server/bin/${COMMIT_ID}/bin/devin-server --version
-~/.devin-server/bin/${COMMIT_ID}/extensions/windsurf/bin/language_server_linux_x64 --version
+install -m 755 scripts/update-devin-server.sh ~/bin/update-devin-server
+```
+
+The script requires `jq` (`sudo pkg install -y jq`). After a Devin client
+upgrade, click Connect once, then run `update-devin-server` on the FreeBSD host.
+It auto-detects the target commit from the pending
+`~/.devin-server/bin/<commit>/` directory and resolves the exact download URL,
+version, and SHA-256 from the per-commit CDN manifest
+(`https://windsurf-stable.codeiumdata.com/linux-reh-x64/stable/manifest-<commit>.json`).
+It verifies the downloaded archive before extraction. Pass a commit explicitly
+when auto-detection is unavailable, or use `-f` to reinstall the current build.
+
+Do NOT use the legacy `https://windsurf-stable.codeium.com/api/update/...`
+endpoint to discover the "latest" build: after the rebrand that channel still
+serves the final Windsurf release, which will never match a Devin client. The
+per-commit manifest is the source of truth.
+
+## Step 9: Verify Server Works
+
+```bash
+~/.devin-server/bin/<commit>/bin/devin-server --version
+~/.devin-server/bin/<commit>/extensions/windsurf/bin/language_server_linux_x64 --version
 ```
 
 Both commands should execute without errors. Note the language server still lives under `extensions/windsurf` even after the rebrand.
 
-## Step 9: Configure the Devin Terminal (on local machine)
+## Step 10: Configure the Devin Terminal (on local machine)
 
 Add to Devin's settings.json:
 
@@ -159,25 +189,13 @@ Add to Devin's settings.json:
 }
 ```
 
-## Step 10: Install the Devin Update Helper Script
-
-Install the shell executable script from `scripts/update-devin-server.sh` into the user's `~/bin` folder.  
-Then instruct the user they can run `update-devin-server` on the FreeBSD host after upgrading the Devin
-IDE client.
-
-IMPORTANT: the destination filename is `~/bin/update-devin-server` and should be user executable.
-
-The script requires `jq` (`sudo pkg install -y jq`). It auto-detects the target commit from the empty
-`~/.devin-server/bin/<commit>/` directory that a failed connection leaves behind, then resolves the exact
-download URL, version, and SHA-256 from the per-commit CDN manifest
-(`https://windsurf-stable.codeiumdata.com/linux-reh-x64/stable/manifest-<commit>.json`).
-
-Do NOT use the legacy `https://windsurf-stable.codeium.com/api/update/...` endpoint to discover the "latest"
-build: after the rebrand that channel still serves the final Windsurf release, which will never match a Devin
-client. The per-commit manifest is the source of truth. Typical workflow after an upgrade: click Connect (it
-fails and creates the placeholder dir), run `update-devin-server`, then reconnect.
-
 ## Known Issues
+
+- **`could not get sha256 hash from manifest ... freebsd-reh-x64 ... this
+  build requires checksum verification`**: the Devin uname shim from Step 7 is
+  missing, not executable, or not first in PATH. Re-run
+  `~/bin/setup-devin-uname-shim`, open a new SSH session, and reconnect. Do not
+  disable checksum verification.
 
 Kernel messages like these in dmesg are harmless:
 
