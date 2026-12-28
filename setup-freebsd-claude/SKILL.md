@@ -110,20 +110,22 @@ needs:
 - **Rules:** `~/.claude/CLAUDE.md`. Remove instructions to reach this host over
   SSH.
 - **Skills:** `~/.claude/skills`, which can be a symlink to a shared folder.
-- **User MCP servers:** `mcpServers` in the host's `~/.claude.json`. Keep the
-  file at mode 0600, since it can hold keys.
-- **Claude Desktop MCP servers:** the app starts the servers from the local
-  `claude_desktop_config.json` on the host, with the same command and arguments.
-  Absolute local paths fail there with `Connection closed` or `ENOENT`. Install
-  each server and its config on the host too, and use paths that work on both:
+- **MCP servers:** configure them at user scope on each machine, with that
+  machine's own paths. They are stored in `~/.claude.json`; keep it at mode
+  0600, since it can hold keys. The CLI is under `~/.claude/remote/ccd-cli/` on
+  the host:
 
-  ```json
-  "command": "sh",
-  "args": ["-c", "exec php \"$HOME/.local/bin/example-mcp.phar\""]
+  ```sh
+  <cli> mcp add-json --scope user <name> '{"type":"stdio","command":"/usr/local/bin/php","args":["<path>"]}'
+  <cli> mcp list
   ```
 
-  Restart Claude Desktop after changing this file. `ssh.log` does not list these
-  servers; `main.log` reports `host runs N laptop MCP server(s)`.
+  `mcp list` starts stdio servers only in a folder that is already trusted.
+- **Servers in the local `claude_desktop_config.json`:** the app starts these on
+  the host with the same command and arguments, so local paths fail there with
+  `Connection closed` or `ENOENT`. Move them to `~/.claude.json` on each machine,
+  or keep them only if chats outside the Code tab need them. `main.log` reports
+  `host runs N laptop MCP server(s)`.
 
 ## Verify
 
