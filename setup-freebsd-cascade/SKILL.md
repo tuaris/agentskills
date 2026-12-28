@@ -118,12 +118,12 @@ connection before the installed Linux server can be reused. The Devin-only
 shim makes that bootstrap select the Linux REH platform without changing the
 host's identity for other commands.
 
-The shared `~/.local/share/vscode-shim/uname` must already be installed. Copy
-both Devin scripts into `~/bin` on the FreeBSD host, then run the setup script:
+No other shim is required. Copy both Devin scripts into `~/bin` on the FreeBSD
+host, then run the setup script:
 
 ```bash
 install -m 755 scripts/setup-devin-uname-shim.sh ~/bin/setup-devin-uname-shim
-install -m 755 scripts/devin-uname-shim.sh ~/bin/devin-uname-shim
+install -m 755 scripts/devin-uname-shim.sh ~/bin/devin-uname-shim.sh
 ~/bin/setup-devin-uname-shim
 ```
 
@@ -139,8 +139,9 @@ Devin pipes its installation script into `bash -s`, so the script contents are
 not present in the parent command line. The Linux answer therefore requires the
 parent command to be exactly `bash -s` and the invocation to be exactly
 `uname -s`. This can affect other remote `bash -s` scripts that call `uname -s`;
-all other calls delegate to the shared shim. Checksum verification stays
-enabled. Reconnect from a new SSH session after running the setup script.
+all other calls go to another tool's uname shim when one is installed, and
+otherwise to the real `uname`. Checksum verification stays enabled. Reconnect
+from a new SSH session after running the setup script.
 
 ## Step 8: Install the Devin Update Helper and Server
 

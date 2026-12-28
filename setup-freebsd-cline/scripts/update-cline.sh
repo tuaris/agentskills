@@ -9,7 +9,7 @@
 # updated in place. Whenever a *new* helper name appears, a plain
 # ~/bin/cline -> ~/.cline/remote/<old name> symlink dangles until it is
 # repointed here. ~/bin is on PATH for every login shell, so this is what keeps
-# `cline` working the way `~/bin/devin` does.
+# `cline` working as a normal command.
 #
 # Resolution order for the link target:
 #   1. ~/.cline/remote/cline-linux-x64-<hash>  (the path the app execs, and the

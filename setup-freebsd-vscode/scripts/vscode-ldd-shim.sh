@@ -8,7 +8,7 @@
 # the caller is the VS Code CLI or server, answer with the Linux ldd from the
 # Linuxulator userland. Every other caller gets the real FreeBSD ldd.
 #
-# Install as ~/.local/share/vscode-shim/ldd (mode 755) next to the uname shim.
+# Install as ~/.local/share/remote-shim/ldd (mode 755) next to the uname shim.
 
 parent_cmd=$(ps -o command= -p "${PPID}" 2>/dev/null)
 

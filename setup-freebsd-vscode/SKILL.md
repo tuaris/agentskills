@@ -7,11 +7,10 @@ description: Configure Visual Studio Code Remote-SSH to connect to a FreeBSD hos
 
 This skill configures VS Code Remote-SSH for a FreeBSD host. VS Code does not
 list FreeBSD as a supported server platform and cannot auto-install on it. The
-approach mirrors the Devin/Cascade setup: the SSH session stays in a **native
-FreeBSD shell**, the client is told to treat the host as Linux, and the Linux
-server build is installed manually by a helper script. FreeBSD runs the Linux
-ELF binaries directly, so no Linuxulator chroot shell and no nullfs mounts are
-needed.
+approach keeps the SSH session in a **native FreeBSD shell**, tells the client
+to treat the host as Linux, and installs the Linux server build manually with a
+helper script. FreeBSD runs the Linux ELF binaries directly, so no Linuxulator
+chroot shell and no nullfs mounts are needed.
 
 ## Requirements
 
@@ -83,18 +82,27 @@ Merge into User Settings JSON:
 `remotePlatform` is client-side only. Remote-SSH still pipes its bootstrap
 script into a bare `sh` on the host, and that script exits with `Unsupported
 platform: FreeBSD` (exit code 203) unless `uname -s` prints `Linux` and
-`uname -m` prints `x86_64` (FreeBSD prints `amd64`). The shim answers with the
-Linux `uname` (a Linux ELF that runs natively) only when its parent process is a
-bare `sh`; every other caller gets the real FreeBSD `uname`, so builds and
+`uname -m` prints `x86_64` (FreeBSD prints `amd64`). The uname shim answers with
+the Linux `uname` (a Linux ELF that runs natively) only for registered probe
+callers; every other caller gets the real FreeBSD `uname`, so builds and
 terminals are unaffected.
 
-Install `scripts/vscode-uname-shim.sh` and put its directory first in PATH for
-non-interactive SSH commands:
+The uname shim is generic and shared: `scripts/remote-uname-shim.sh` reads its
+probe callers from a `uname.patterns` file (one shell glob per line) next to it.
+Each tool registers only its own patterns, append-only, so any number of tools
+can share the one shim without knowing about each other. Install the shims, then
+register the patterns this skill needs (the Remote-SSH bare `sh` bootstrap and
+the Agents window's separate `uname -s` / `uname -m` probes):
 
 ```sh
-mkdir -p ~/.local/share/vscode-shim
-install -m 755 vscode-uname-shim.sh ~/.local/share/vscode-shim/uname
-install -m 755 vscode-ldd-shim.sh ~/.local/share/vscode-shim/ldd
+mkdir -p ~/.local/share/remote-shim
+install -m 755 remote-uname-shim.sh ~/.local/share/remote-shim/uname
+install -m 755 vscode-ldd-shim.sh ~/.local/share/remote-shim/ldd
+patterns=~/.local/share/remote-shim/uname.patterns
+touch "$patterns"
+for p in 'sh' '* -c uname -s' '* -c uname -m'; do
+    grep -qxF "$p" "$patterns" || printf '%s\n' "$p" >> "$patterns"
+done
 ```
 
 The second shim, `scripts/vscode-ldd-shim.sh`, is needed because the VS Code CLI
@@ -104,20 +112,26 @@ print a glibc version, so the CLI fails with exit code 207 (`find
 caller is the VS Code CLI, the shim runs the Linux `ldd` through the Linux
 bash; all other callers get FreeBSD's `ldd`.
 
-- fish login shell: create `~/.config/fish/conf.d/10-vscode-shim.fish` with
-  `fish_add_path --path --prepend $HOME/.local/share/vscode-shim`
-- bash login shell: add `export PATH="$HOME/.local/share/vscode-shim:$PATH"`
-  at the top of `~/.bashrc`, above any interactive-shell guard
+Put the shim directory first in PATH for non-interactive SSH commands:
+
+- fish login shell: create `~/.config/fish/conf.d/10-z-remote-shim.fish` with
+  `fish_add_path --path --prepend $HOME/.local/share/remote-shim`
+- bash login shell: add `export PATH="$HOME/.local/share/remote-shim:$PATH"`
+  at the top of `~/.bashrc`, above any interactive-shell guard and below any
+  existing `vscode-shim` line, so the new directory comes first
+
+An older `~/.local/share/vscode-shim` directory can stay: the uname shim falls
+back to it for callers that are not registered in `uname.patterns`.
 
 The Agents window runs its own platform probe, `uname -s` and `uname -m` as
 separate SSH exec commands, and fails with `Unsupported remote platform:
 FreeBSD amd64` otherwise (see `renderer.log` under
 `%APPDATA%\Code\logs\<session>\window*\`). Those calls have a parent of
-`<login shell> -c uname -s|-m`, which the shim also answers as Linux.
+`<login shell> -c uname -s|-m`, which the registered patterns answer as Linux.
 
-A pre-existing `~/.local/bin/uname` that only fakes `-sm` (for Devin) does not
-satisfy VS Code, which calls `uname -s` and `uname -m` separately. Leave it in
-place; the shim directory takes precedence.
+A pre-existing `~/.local/bin/uname` that only fakes `-sm` does not satisfy VS
+Code, which calls `uname -s` and `uname -m` separately. Leave it in place; the
+shim directory takes precedence.
 
 Verify (expect `Linux x86_64 64`, then `Linux`, `x86_64`, then `FreeBSD amd64`):
 
