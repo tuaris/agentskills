@@ -102,8 +102,28 @@ In Claude Desktop's Code tab, open the environment menu, choose the SSH host (or
 add it by its alias), pick a folder on the host, and send a message. The first
 connection takes longer while the host downloads the CLI.
 
-SSH sessions use the host's own `~/.claude`. Copy over any `CLAUDE.md`, skills
-or MCP server settings that the agent needs there.
+### Rules, skills and MCP servers
+
+SSH sessions use the host's own configuration, so set up there what the agent
+needs:
+
+- **Rules:** `~/.claude/CLAUDE.md`. Remove instructions to reach this host over
+  SSH.
+- **Skills:** `~/.claude/skills`, which can be a symlink to a shared folder.
+- **User MCP servers:** `mcpServers` in the host's `~/.claude.json`. Keep the
+  file at mode 0600, since it can hold keys.
+- **Claude Desktop MCP servers:** the app starts the servers from the local
+  `claude_desktop_config.json` on the host, with the same command and arguments.
+  Absolute local paths fail there with `Connection closed` or `ENOENT`. Install
+  each server and its config on the host too, and use paths that work on both:
+
+  ```json
+  "command": "sh",
+  "args": ["-c", "exec php \"$HOME/.local/bin/example-mcp.phar\""]
+  ```
+
+  Restart Claude Desktop after changing this file. `ssh.log` does not list these
+  servers; `main.log` reports `host runs N laptop MCP server(s)`.
 
 ## Verify
 
