@@ -446,8 +446,7 @@ Client setup:
   `opencode attach http://127.0.0.1:4555`; sessions are shared.
 
 The FreeBSD box is the execution host: the agent's shell and file tools operate
-on the FreeBSD host, not the client workstation (same model as the Zed remote
-server in `setup-freebsd-zed-remote`).
+on the FreeBSD host, not the client workstation.
 
 ## Files in this skill
 
@@ -519,8 +518,8 @@ BUN=~/.local/bin/bun ZIG=/usr/local/bin/zig0152 \
   platform package. The two source patches (`scripts/*.patch`) are small and
   usually re-apply cleanly; the chunk patcher is idempotent and re-checks its
   anchors.
-- **Rebuild rule:** like the Zed remote server, rebuild before reconnecting a
-  newer client channel; the TUI itself nags `/update to install vX` when stale.
+- **Rebuild rule:** rebuild before reconnecting a newer client channel; the
+  TUI itself nags `/update to install vX` when stale.
 - **Upstream candidates** (would delete most of this skill's custom steps):
   1. opentui PR: FreeBSD entries in `SUPPORTED_TARGETS` +
      `packages/core/src/node-asset-target.ts` + platform package publishing.

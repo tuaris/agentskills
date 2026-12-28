@@ -1,6 +1,6 @@
 ---
 name: setup-freebsd-cline
-description: Sets up Cline Desktop (the standalone Cline app) for remote development against a FreeBSD host over SSH with one idempotent script - it extends the vscode skill's uname shim so the app's platform probe passes, builds the open-source CLI/Hub natively with Bun (including the interactive TUI, by building OpenTUI's libopentui.so from source and staging a local @opentui/core-freebsd-* package), re-stamps the ELF ABI tag to the host's __FreeBSD_version, and stages the native binary over the helper the app actually executes (the Zed-skill pattern). The Linuxulator remains a fallback
+description: Sets up Cline Desktop (the standalone Cline app) for remote development against a FreeBSD host over SSH with one idempotent script - it registers the app's platform probe in a shared uname shim so the probe passes, builds the open-source CLI/Hub natively with Bun (including the interactive TUI, by building OpenTUI's libopentui.so from source and staging a local @opentui/core-freebsd-* package), re-stamps the ELF ABI tag to the host's __FreeBSD_version, and stages the native binary over the helper the app actually executes. The Linuxulator remains a fallback
 ---
 
 # Set Up Cline Desktop Remote Access on a FreeBSD Host
@@ -28,15 +28,15 @@ FreeBSD host works with two adaptations:
    ```
 
    and accepts only `Linux` or `Darwin` as the system (the arch check accepts
-   FreeBSD's `amd64` natively). The uname shim from the
-   `setup-freebsd-vscode` skill (`~/.local/share/vscode-shim/uname`, first in
-   PATH for non-interactive SSH) already answers Linux for VS Code, Agents
-   window, Zed, and Devin probe patterns; this skill's script extends it with
-   the `CLINE_REMOTE_INSPECT_V1` pattern (backing up the original first).
-   Every other caller still gets the real FreeBSD uname.
+   FreeBSD's `amd64` natively). A generic uname shim
+   (`~/.local/share/remote-shim/uname`, first in PATH for non-interactive SSH)
+   answers Linux for registered probe callers; this skill's script installs the
+   shim if absent and registers the `CLINE_REMOTE_INSPECT_V1` pattern
+   (append-only, keeping any existing patterns). Every other caller still gets
+   the real FreeBSD uname.
 2. **The helper is a Linux glibc binary.** It needs at most GLIBC_2.17, so
-   the Linuxulator userland from the vscode/cascade skills
-   (`linux64` + `linux_base-rl9`, glibc 2.34) runs it fine. The app launches
+   the Linuxulator userland (`linux64` + `linux_base-rl9`, glibc 2.34) runs it
+   fine. The app launches
    it through `/bin/bash`, which does not exist on stock FreeBSD: a
    `/bin/bash -> /usr/local/bin/bash` symlink (the native bash port) is
    required, and it is what lets the native bash exec the Linux ELF, which
@@ -55,20 +55,19 @@ causes problems for some file reads/writes by the Linux helper. The Cline CLI
 and Hub are open source (Apache-2.0, `github.com/cline/cline`, `apps/cli` +
 `apps/cline-hub`; CLI releases are tagged `cli-v<version>`), and they are
 compiled with Bun, which publishes official FreeBSD builds - so the helper
-can be built natively on the host, the same pattern as
-`setup-freebsd-zed-remote`. The Linuxulator path above remains a fully
+can be built natively on the host. The Linuxulator path above remains a fully
 working fallback (and is still what the app does by default).
 
 ## Requirements
 
-- FreeBSD 14+ (64-bit) host. The Linuxulator (`linux64` + `linux_base-rl9`,
-  from the `setup-freebsd-vscode` or `setup-freebsd-cascade` skill) is only
-  needed for the app's own Linux helper fallback and for the other remote
-  setups - the native path in this skill needs neither the kernel module nor
-  `/compat/linux` to satisfy the probe.
-- The vscode skill's uname shim at `~/.local/share/vscode-shim/uname`, first
-  in PATH for non-interactive SSH (the fish `conf.d/10-vscode-shim.fish`
-  hook, or a bash equivalent). The script installs/extends it itself.
+- FreeBSD 14+ (64-bit) host. The Linuxulator (`linux64` + `linux_base-rl9`)
+  is only needed for the app's own Linux helper fallback - the native path in
+  this skill needs neither the kernel module nor `/compat/linux` to satisfy
+  the probe.
+- A generic uname shim at `~/.local/share/remote-shim/uname`, first in PATH
+  for non-interactive SSH (the fish `conf.d/10-z-remote-shim.fish` hook, or a
+  bash equivalent). The script installs it and registers this skill's probe
+  pattern itself.
 - Key-based SSH login that needs no prompts, with the host key already
   trusted (Cline runs ssh with `BatchMode=yes StrictHostKeyChecking=yes` and
   can never answer a prompt)
@@ -97,17 +96,16 @@ install -m 755 scripts/update-cline.sh ~/bin/update-cline
 install -m 755 scripts/patch-opentui-core-resolver.py scripts/make-opentui-freebsd-package.sh ~/bin/
 install -m 644 scripts/opentui-build-zig-freebsd.patch scripts/opentui-native-build-zig-freebsd-v05.patch ~/bin/
 ~/bin/setup-freebsd-cline-remote          # auto-detect the version
-~/bin/setup-freebsd-cline-remote 3.0.74   # pin an exact CLI version (Zed-style)
+~/bin/setup-freebsd-cline-remote 3.0.74   # pin an exact CLI version
 ```
 
 It does everything, idempotently, in one pass:
 
 1. **Host prerequisites** - `/bin/bash -> /usr/local/bin/bash` (the app
-   launches the helper through bash), the extended uname shim (the
-   `CLINE_REMOTE_INSPECT_V1` pattern plus the VS Code/Agents/Zed/Devin
-   patterns, with a static `Linux`/`x86_64` fallback when `/compat/linux` is
-   absent), the fish `conf.d` PATH hook, and a live self-ssh probe that must
-   parse as `Linux/x86_64`.
+   launches the helper through bash), the generic uname shim with this skill's
+   `CLINE_REMOTE_INSPECT_V1` probe pattern registered (static `Linux`/`x86_64`
+   fallback when `/compat/linux` is absent), the fish `conf.d` PATH hook, and a
+   live self-ssh probe that must parse as `Linux/x86_64`.
 2. **Native build** - resolves the CLI version (auto-detected from the helper
    Cline Desktop staged in `~/.cline/remote/`, falling back to the newest
    `cli-v*` tag on GitHub), checks out `github.com/cline/cline` at that tag
@@ -137,7 +135,7 @@ It does everything, idempotently, in one pass:
    14.3 toolchain value to the host's `kern.osreldate` (1501000 on 15.1), so
    `file` reports "for FreeBSD 15.1" and the artifact matches the system it
    was built and runs on. See "About the ABI stamp" below.
-5. **Staging (the Zed-skill pattern)** - replaces the helper the app actually
+5. **Staging** - replaces the helper the app actually
    executes, `~/.cline/remote/cline-linux-x64-<sha256:16>`, with the native
    binary (atomic rename, so a running helper is never truncated), keeping
    the app's Linux ELF as `*.linux-elf`.
@@ -150,7 +148,7 @@ It does everything, idempotently, in one pass:
 7. **Entry point** - re-points the `~/bin/cline` symlink (and any sibling
    `~/bin/<name>` symlink that already aims into `~/.cline/remote`, or extra
    paths in `CLINE_ENTRY_LINKS`) at the helper just staged, so `cline` is a
-   command on PATH like `~/bin/devin` is. It refuses to link a helper that is
+   command on PATH. It refuses to link a helper that is
    not a FreeBSD ELF. See "The `cline` entry point" below.
 
 Flags: `-f/--force` rebuild, `--host`/`--user` for the probe target,
@@ -257,8 +255,8 @@ unnecessary - point `bun` at it and the note will already match.
 - **Host-side repairs** (reboot, `/bin/bash` gone, shim overwritten): the same
   script repairs in place and re-verifies the probe; `--build-only` skips the
   staging step if you only want a build.
-- The extended shim keeps the original VS Code/Agents/Zed/Devin patterns, so
-  the other remote setups keep working.
+- The shared shim keeps every previously registered pattern, so other remote
+  setups keep working.
 
 ## Troubleshooting
 
@@ -330,8 +328,6 @@ unnecessary - point `bun` at it and the note will already match.
   add `x86_64-freebsd`/`aarch64-freebsd` to `SUPPORTED_TARGETS` in
   `packages/core/src/zig/build.zig` (0.4.x) or `packages/native/build.zig`
   (0.5.x+). The script picks by which file exists.
-- The opencode skill (`setup-freebsd-opencode`) uses earlier copies of the
-  same machinery; this skill's resolver patcher is the generalized version.
 
 ## Upstream path (PR-ready)
 
@@ -370,8 +366,10 @@ build-matrix work - `freebsd-cli-support` is unique.
    `lib/x86_64-freebsd/{libopentui.so,libopentui.a}` on upstream main
    (zig 0.17.0, its pinned version). Existing platforms are untouched -
    every change is an additive table entry or a new branch.
-2. **cline/cline** (`freebsd-cli-support` @ `~/Documents/Workspaces/cline-freebsd`,
-   based on `origin/main`): adds `freebsd-x64`/`freebsd-arm64` to
+2. **cline/cline** (`freebsd-cli-support`, at
+   `https://github.com/tuaris/cline/tree/freebsd-cli-support`, based on
+   upstream `main`):
+   adds `freebsd-x64`/`freebsd-arm64` to
    `apps/cli/script/build.ts`'s `allTargets` and the publish workflow's
    `EXPECTED` package list, and makes the webview vite config pick
    `@vitejs/plugin-react` (babel) only when `process.platform === "freebsd"`
@@ -417,6 +415,6 @@ build-matrix work - `freebsd-cli-support` is unique.
 - If the native build is unavailable, nothing is broken: the app's Linux
   helper + Linuxulator + `/bin/bash` remains the fallback, and
   `--restore-linux` returns to it.
-- This skill does not touch the Devin (`~/.devin-server`), Zed
-  (`~/.zed_server`), or OpenCode setups; it only extends the vscode skill's
-  uname shim additively (backup kept) and adds `/bin/bash`.
+- This skill only registers its own probe pattern in the shared uname shim
+  (append-only, existing patterns kept) and adds `/bin/bash`; it does not
+  modify any other tool's setup.

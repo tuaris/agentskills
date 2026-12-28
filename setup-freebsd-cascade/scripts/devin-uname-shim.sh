@@ -2,7 +2,8 @@
 #
 # Devin OpenSSH bootstrap uname shim.
 # Only the Devin server installation script's `uname -s` probe sees Linux.
-# All other callers are delegated to the existing shared shim.
+# All other callers go to another tool's uname shim when one is installed, and
+# otherwise to the real FreeBSD uname.
 
 parent_cmd=$(ps -o command= -p "${PPID}" 2>/dev/null)
 
@@ -18,9 +19,12 @@ case "${parent_cmd}" in
         ;;
 esac
 
-SHARED_SHIM="${HOME}/.local/share/vscode-shim/uname"
-if [ ! -x "${SHARED_SHIM}" ]; then
-    SHARED_SHIM=/usr/bin/uname
-fi
+for shim in "${HOME}/.local/share/remote-shim/uname" \
+    "${HOME}/.local/share/vscode-shim/uname" \
+    "${HOME}/.local/bin/uname"; do
+    if [ -x "${shim}" ]; then
+        exec "${shim}" "$@"
+    fi
+done
 
-exec "${SHARED_SHIM}" "$@"
+exec /usr/bin/uname "$@"

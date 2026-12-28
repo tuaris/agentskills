@@ -1,28 +1,43 @@
 #!/bin/sh
 #
-# update-qoder-runtime - pre-seed, update, or repair the Qoder remote runtime
+# update-qoder-runtime - pre-seed or repair the Qoder remote runtime component
+# cache on a FreeBSD host
 #
-# Qoder Desktop normally AUTO-INSTALLS its remote runtime on first connect once
-# the host is prepared by setup-freebsd-qoder-remote. This helper does the same
-# install ahead of time (instant first connect, or to repair a broken install),
-# using the exact manifest, checksums, and install logic the client itself uses.
-#
-# The runtime is a set of Linux ELF binaries (Node.js + host + worker) that run
-# under the FreeBSD Linuxulator. It installs into:
+# Qoder Desktop 0.6.8+ keeps its remote runtime in
 #   ~/.qoder/remote/protocol-v1/{cache,installs,current}
+# and on connect it checks which runtime components (host, worker, node,
+# workerDependencies, ...) the host is missing, fetches only those (host
+# download or desktop transfer), then runs its own install/activation logic
+# (extract from cache, smoke test, atomic `current` swap, rollback).
 #
-# The manifest is keyed by the client's runtime version AND commit (there is no
-# "latest" endpoint). The defaults below match Qoder Desktop 0.5.7; override them
-# for a different client build. The last-used pair is remembered in
-# ~/.qoder/remote/protocol-v1/.runtime-manifest-state so a plain re-run reuses it.
+# This helper does the fetch part ahead of time: it reads the same manifest
+# the client uses, downloads every component for this host's target into
+# cache/<sha256>.tar.gz, and verifies size + sha256. With a complete cache
+# the client's inventory check finds nothing missing and installs straight
+# from the local cache - no download, no desktop transfer needed.
+#
+# The helper deliberately does NOT install the runtime itself: since 0.6.8
+# the install/activation logic is generation-based and lives on the client
+# side, and running it by hand risks leaving state the client rejects.
+# Pre-seeding the cache and reconnecting lets the client build the install
+# with its own verified logic.
+#
+# The manifest is keyed by the client's runtime version AND commit (there is
+# no "latest" endpoint); the runtime commit equals the app's build commit,
+# which Qoder shows under Menu -> About Qoder -> Copy. The defaults below
+# match Qoder Desktop 0.6.8; the last-used pair is remembered in
+# ~/.qoder/remote/protocol-v1/.runtime-manifest-state so a plain re-run
+# reuses it.
 #
 # Usage:
 #   update-qoder-runtime [-f] [--version V] [--commit C]
-#     -f, --force     Reinstall even if the matching runtime is already present.
-#     --version V     Runtime version (e.g. 0.5.7).
-#     --commit C      Runtime commit hash (from the client build).
+#     -f, --force     Re-download components even if a valid cache entry
+#                     already exists.
+#     --version V     Runtime version (e.g. 0.6.8).
+#     --commit C      Runtime commit hash (the client build's commit).
 #
-# Requires: curl, jq, and the shims from setup-freebsd-qoder-remote.
+# Requires: curl and jq. (Connecting also needs the shims installed by
+# setup-freebsd-qoder-remote; the downloads done here do not.)
 
 set -eu
 
@@ -30,11 +45,10 @@ BASE_DIR="${HOME}/.qoder/remote/protocol-v1"
 CACHE_DIR="${BASE_DIR}/cache"
 STATE_FILE="${BASE_DIR}/.runtime-manifest-state"
 MANIFEST_BASE="https://download.qoder.com/qoder-app/releases/remote-runtime"
-CONFIG_DIR=".qoder"
 
-# Defaults match Qoder Desktop 0.5.7. Override for other builds.
-DEFAULT_VERSION="0.5.7"
-DEFAULT_COMMIT="73fe8d7343fbbbc3fb5ec665489082f6e4db0128"
+# Defaults match Qoder Desktop 0.6.8. Override for other builds.
+DEFAULT_VERSION="0.6.8"
+DEFAULT_COMMIT="4d193e84e40f85604b7deae4283767804c04584d"
 
 FORCE=0
 VERSION=""
@@ -77,61 +91,57 @@ TARGET="linux-${ARCH}-gnu"
 
 MANIFEST_URL="${MANIFEST_BASE}/${VERSION}/${COMMIT}/manifest.json"
 echo "Fetching manifest: ${VERSION} / ${COMMIT} (${TARGET})"
-MANIFEST_JSON="$(curl -fsSL --connect-timeout 15 "${MANIFEST_URL}")" || {
+MANIFEST_JSON="$(curl -fsSL --compressed --connect-timeout 15 "${MANIFEST_URL}")" || {
     echo "ERROR: failed to fetch manifest: ${MANIFEST_URL}" >&2
-    echo "Check the version/commit pair and network access." >&2
+    echo "Check the version/commit pair (Qoder: Menu -> About Qoder -> Copy)" >&2
+    echo "and network access." >&2
     exit 1
 }
 
-# Pull the component URLs, checksums, and sizes for this target.
-HOST_URL="$(printf '%s' "${MANIFEST_JSON}"   | jq -r ".targets[\"${TARGET}\"].components.host.url")"
-HOST_SHA="$(printf '%s' "${MANIFEST_JSON}"   | jq -r ".targets[\"${TARGET}\"].components.host.sha256")"
-HOST_SIZE="$(printf '%s' "${MANIFEST_JSON}"  | jq -r ".targets[\"${TARGET}\"].components.host.size")"
-WORKER_URL="$(printf '%s' "${MANIFEST_JSON}" | jq -r ".targets[\"${TARGET}\"].components.worker.url")"
-WORKER_SHA="$(printf '%s' "${MANIFEST_JSON}" | jq -r ".targets[\"${TARGET}\"].components.worker.sha256")"
-WORKER_SIZE="$(printf '%s' "${MANIFEST_JSON}"| jq -r ".targets[\"${TARGET}\"].components.worker.size")"
-NODE_URL="$(printf '%s' "${MANIFEST_JSON}"   | jq -r ".targets[\"${TARGET}\"].components.node.url")"
-NODE_SHA="$(printf '%s' "${MANIFEST_JSON}"   | jq -r ".targets[\"${TARGET}\"].components.node.sha256")"
-NODE_SIZE="$(printf '%s' "${MANIFEST_JSON}"  | jq -r ".targets[\"${TARGET}\"].components.node.size")"
+if [ "$(printf '%s' "${MANIFEST_JSON}" | jq -r '.version')" != "${VERSION}" ] \
+    || [ "$(printf '%s' "${MANIFEST_JSON}" | jq -r '.commit')" != "${COMMIT}" ]; then
+    echo "ERROR: manifest does not match the requested version/commit" >&2
+    exit 1
+fi
+
 WORKER_VERSION="$(printf '%s' "${MANIFEST_JSON}" | jq -r ".targets[\"${TARGET}\"].workerVersion")"
-
-if [ -z "${HOST_URL}" ] || [ "${HOST_URL}" = "null" ]; then
+COMPONENT_TSV="$(printf '%s' "${MANIFEST_JSON}" \
+    | jq -r ".targets[\"${TARGET}\"].components | to_entries[]
+             | [.key, .value.url, .value.sha256, .value.size] | @tsv")"
+[ -n "${COMPONENT_TSV}" ] || {
     echo "ERROR: manifest has no ${TARGET} target." >&2; exit 1
-fi
-
-echo "  Host:   ${HOST_SHA}"
-echo "  Worker: ${WORKER_SHA} (${WORKER_VERSION})"
-echo "  Node:   ${NODE_SHA}"
-
-# Already installed? Compare the active install's version + host checksum.
-if [ "${FORCE}" -ne 1 ] && [ -f "${BASE_DIR}/current/.runtime-version" ] \
-    && [ -f "${BASE_DIR}/current/.components" ]; then
-    CUR_VERSION="$(cat "${BASE_DIR}/current/.runtime-version" 2>/dev/null || true)"
-    CUR_HOST_SHA="$(sed -n '1p' "${BASE_DIR}/current/.components" 2>/dev/null || true)"
-    if [ "${CUR_VERSION}" = "${VERSION}" ] && [ "${CUR_HOST_SHA}" = "${HOST_SHA}" ]; then
-        echo ""
-        echo "Runtime ${VERSION} already installed at ${BASE_DIR}/current"
-        echo "Use -f to force a reinstall."
-        exit 0
-    fi
-fi
+}
 
 sha256_file() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
     else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
 
-# download_component <url> <sha> <size>: fetch into the cache, verify, keep.
+# verified <archive> <sha> <size>: file exists with the right size+sha256.
+verified() {
+    [ -f "$1" ] || return 1
+    [ "$(wc -c < "$1" | tr -d ' ')" = "$3" ] || return 1
+    [ "$(sha256_file "$1")" = "$2" ]
+}
+
+mkdir -p "${CACHE_DIR}"
+
+# Component list in a trapped temp file so the loops below run in this shell
+# (a pipeline would put them in a subshell and lose the status variables).
+LIST_FILE="${CACHE_DIR}/.update-list.$$"
+trap 'rm -f "${LIST_FILE}"' EXIT INT TERM
+printf '%s\n' "${COMPONENT_TSV}" > "${LIST_FILE}"
+TAB="$(printf '\t')"
+
+# download_component <name> <url> <sha> <size>: fetch into the cache, verify.
 download_component() {
-    d_url="$1"; d_sha="$2"; d_size="$3"
+    name="$1"; d_url="$2"; d_sha="$3"; d_size="$4"
     archive="${CACHE_DIR}/${d_sha}.tar.gz"
-    if [ -f "${archive}" ] \
-        && [ "$(wc -c < "${archive}" | tr -d ' ')" = "${d_size}" ] \
-        && [ "$(sha256_file "${archive}")" = "${d_sha}" ]; then
-        echo "  cached: $(basename "${archive}")"
+    if [ "${FORCE}" -ne 1 ] && verified "${archive}" "${d_sha}" "${d_size}"; then
+        printf '  %-20s cached\n' "${name}"
         return 0
     fi
-    echo "  downloading: $(basename "${d_url}")"
+    printf '  %-20s downloading\n' "${name}"
     partial="${archive}.partial.$$"
     curl --fail --location --proto '=https' --tlsv1.2 \
         --connect-timeout 15 --max-time 540 --output "${partial}" "${d_url}" || {
@@ -143,151 +153,32 @@ download_component() {
     mv "${partial}" "${archive}"
 }
 
-mkdir -p "${CACHE_DIR}"
-echo "Downloading components..."
-download_component "${HOST_URL}"   "${HOST_SHA}"   "${HOST_SIZE}"
-download_component "${WORKER_URL}" "${WORKER_SHA}" "${WORKER_SIZE}"
-download_component "${NODE_URL}"   "${NODE_SHA}"   "${NODE_SIZE}"
+echo "Components (worker ${WORKER_VERSION}):"
+FAILED=0
+while IFS="${TAB}" read -r name url sha size; do
+    [ -n "${name}" ] || continue
+    download_component "${name}" "${url}" "${sha}" "${size}" || FAILED=1
+done < "${LIST_FILE}"
+[ "${FAILED}" -eq 0 ] || { echo "ERROR: one or more downloads failed" >&2; exit 1; }
 
-# Run Qoder's own install script (verbatim): it verifies checksums, extracts,
-# smoke-tests host + worker, atomically swaps `current`, and rolls back on a
-# failed health check. Args: version target host_sha worker_sha node_sha
-# system_node context_sha config_dir. Bundled node is used (system_node="-"),
-# and there is no context component (context_sha="-").
-INSTALL_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/qoder-install.XXXXXX")"
-trap 'rm -f "${INSTALL_SCRIPT}"' EXIT INT TERM
-cat > "${INSTALL_SCRIPT}" <<'QODER_INSTALL_SCRIPT'
-set -eu
-version=$1
-target=$2
-host_sha=$3
-worker_sha=$4
-node_sha=$5
-system_node=$6
-context_sha=$7
-config_dir=$8
-base="$HOME/$config_dir/remote/protocol-v1"
-lock="$base/locks/install.lock"
-version_dir="$base/installs/$version"
-install="$version_dir/$target.$(date +%s).$$"
-staging="$base/installs/.$version-$target.partial.$$"
-step_log="$staging.log"
-sha256_file() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
-  else shasum -a 256 "$1" | awk '{print $1}'
-  fi
-}
-file_mtime() {
-  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
-}
-replace_link() {
-  case "$(uname -s)" in
-    Darwin) mv -hf "$1" "$2" ;;
-    *) mv -Tf "$1" "$2" ;;
-  esac
-}
-umask 077
-mkdir -p "$base/locks" "$version_dir"
-if ! mkdir "$lock" 2>/dev/null; then
-  lock_age=$(( $(date +%s) - $(file_mtime "$lock") ))
-  if test "$lock_age" -gt 600; then rm -rf "$lock"; mkdir "$lock"; else echo "runtime install is locked" >&2; exit 30; fi
-fi
-# rmdir 只删空目录：安装成功后 version_dir 已包含 install，只有失败留下的空版本目录墓碑会被清掉。
-trap 'rm -rf "$staging"; rm -f "$step_log"; rm -rf "$lock"; rmdir "$version_dir" 2>/dev/null || true' EXIT INT TERM
-mkdir -p "$staging"
-# run_step <步骤标签> <退出码> <命令...>：失败时同时上报稳定步骤标签和远端真实 stderr 尾部，便于定位具体失败位置。
-run_step() {
-  step_id=$1
-  step_code=$2
-  shift 2
-  if "$@" >/dev/null 2>"$step_log"; then return 0; fi
-  echo "runtime install step failed: $step_id" >&2
-  tail -n 20 "$step_log" >&2 || true
-  exit "$step_code"
-}
-component_shas="$host_sha $worker_sha"
-if test "$context_sha" != "-"; then component_shas="$component_shas $context_sha"; fi
-for sha in $component_shas; do
-  archive="$base/cache/$sha.tar.gz"
-  test -f "$archive" || { echo "runtime component is missing" >&2; exit 32; }
-  test "$(sha256_file "$archive")" = "$sha" || { echo "runtime checksum mismatch" >&2; exit 31; }
-  run_step extract-archive 33 tar -xzf "$archive" -C "$staging"
-done
-if test "$node_sha" != "-"; then
-  archive="$base/cache/$node_sha.tar.gz"
-  test -f "$archive" || { echo "runtime node component is missing" >&2; exit 32; }
-  test "$(sha256_file "$archive")" = "$node_sha" || { echo "runtime checksum mismatch" >&2; exit 31; }
-  run_step extract-archive 33 tar -xzf "$archive" -C "$staging"
-else
-  test -x "$system_node" || { echo "compatible system node disappeared" >&2; exit 37; }
-  mkdir -p "$staging/bin"
-  ln -s "$system_node" "$staging/bin/node"
-fi
-test -x "$staging/bin/qoder-runtime-host" || { echo "runtime host is missing" >&2; exit 32; }
-test -x "$staging/bin/qoder-worker-runtime" || { echo "runtime worker is missing" >&2; exit 32; }
-test -x "$staging/bin/node" || { echo "runtime node is missing" >&2; exit 32; }
-printf '%s\n' "$version" > "$staging/.runtime-version"
-printf '%s\n%s\n%s\n%s\n' "$host_sha" "$worker_sha" "$node_sha" "$context_sha" > "$staging/.components"
-run_step host-smoke 38 "$staging/bin/qoder-runtime-host" --version
-run_step worker-smoke 39 "$staging/bin/qoder-worker-runtime" --version
-mv "$staging" "$install"
-previous_target=""
-if test -L "$base/current"; then previous_target=$(readlink "$base/current" || true); fi
-ln -s "$install" "$base/current.next.$$"
-replace_link "$base/current.next.$$" "$base/current"
-activation_healthy=true
-if ! "$base/current/bin/qoder-runtime-host" --version >/dev/null 2>"$step_log" \
-  || ! "$base/current/bin/qoder-worker-runtime" --version >/dev/null 2>>"$step_log"; then
-  activation_healthy=false
-fi
-if test "$activation_healthy" != true; then
-  rm -f "$base/current"
-  if test -n "$previous_target"; then ln -s "$previous_target" "$base/current"; fi
-  echo "runtime install step failed: activation-health" >&2
-  echo "runtime health check failed and previous version was restored" >&2
-  tail -n 20 "$step_log" >&2 || true
-  exit 34
-fi
-rm -f "$base/previous"
-if test -n "$previous_target" && test -d "$previous_target"; then ln -s "$previous_target" "$base/previous"; fi
-for candidate in "$base"/installs/*/*; do
-  test -d "$candidate" || continue
-  case "$candidate" in "$install"|"$previous_target") ;; *) rm -rf -- "$candidate" ;; esac
-done
-for cached in "$base"/cache/*.tar.gz; do
-  test -f "$cached" || continue
-  cached_sha=$(basename "$cached" .tar.gz)
-  keep=false
-  for referenced_install in "$install" "$previous_target"; do
-    if test -f "$referenced_install/.components" && grep -qx "$cached_sha" "$referenced_install/.components"; then
-      keep=true
+echo ""
+echo "Verifying cache..."
+MISSING=0
+while IFS="${TAB}" read -r name url sha size; do
+    [ -n "${name}" ] || continue
+    if verified "${CACHE_DIR}/${sha}.tar.gz" "${sha}" "${size}"; then
+        printf '  %-20s ok\n' "${name}"
+    else
+        printf '  %-20s MISSING\n' "${name}"
+        MISSING=1
     fi
-  done
-  test "$keep" = true || rm -f "$cached"
-done
-rm -f "$step_log"
-# 顺带清掉历史安装失败留下的空版本目录；rmdir 遇到非空目录会失败并被忽略。
-for stale_version in "$base"/installs/*; do
-  test -d "$stale_version" || continue
-  rmdir "$stale_version" 2>/dev/null || true
-done
-rm -rf "$lock"
-trap - EXIT INT TERM
-QODER_INSTALL_SCRIPT
-
-echo "Installing runtime (extract + smoke test + atomic swap)..."
-sh -s -- "${VERSION}" "${TARGET}" "${HOST_SHA}" "${WORKER_SHA}" "${NODE_SHA}" "-" "-" "${CONFIG_DIR}" \
-    < "${INSTALL_SCRIPT}" || {
-    echo "ERROR: runtime install failed (see step output above)." >&2
-    exit 1
-}
+done < "${LIST_FILE}"
+[ "${MISSING}" -eq 0 ] || { echo "ERROR: cache incomplete at ${CACHE_DIR}" >&2; exit 1; }
 
 # Remember the pair for the next run.
 printf '%s %s\n' "${VERSION}" "${COMMIT}" > "${STATE_FILE}"
 
 echo ""
-echo "Verifying..."
-"${BASE_DIR}/current/bin/qoder-runtime-host" --version
-echo ""
-echo "Qoder remote runtime ${VERSION} (${WORKER_VERSION}) installed at ${BASE_DIR}/current"
-echo "Connect from Qoder Desktop; it will detect the runtime and skip the download."
+echo "Runtime ${VERSION} (worker ${WORKER_VERSION}) is fully cached at ${CACHE_DIR}."
+echo "Connect from Qoder Desktop; it will install the runtime from this cache"
+echo "without downloading or transferring anything."

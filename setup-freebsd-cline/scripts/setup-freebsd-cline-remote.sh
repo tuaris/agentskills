@@ -17,7 +17,7 @@
 #      build.zig patch adds the freebsd zig targets), teaches the installed
 #      resolver about freebsd, and stages a local @opentui/core-freebsd-*
 #      package so `bun build --compile` embeds it like every other platform.
-#   3. Staging (the Zed-skill pattern): replace the helper the app actually
+#   3. Staging: replace the helper the app actually
 #      executes - ~/.cline/remote/cline-linux-x64-<sha256:16> - with the
 #      native binary, atomically, keeping the Linux ELF as *.linux-elf.
 #   4. Entry points: re-point the ~/bin/cline symlink (and any sibling
@@ -39,9 +39,9 @@
 # dropped at ~/.cline/remote/cline-x86_64-unknown-linux-gnu (the client-side
 # lookup name) is inert: the app never executes that path.
 #
-# Version handling (both styles):
-#   Zed-style pin:    setup-freebsd-cline-remote 3.0.74
-#   Devin-style auto: setup-freebsd-cline-remote
+# Version handling:
+#   Exact pin:  setup-freebsd-cline-remote 3.0.74
+#   Auto:       setup-freebsd-cline-remote
 #       Reads the version from the helper Cline Desktop staged in
 #       ~/.cline/remote/ (connect once first), falling back to the newest
 #       cli-v* tag on GitHub if nothing is staged. CLI releases are tagged
@@ -87,7 +87,7 @@ set -eu
 REPO="https://github.com/cline/cline"
 SRC="${CLINE_SRC_DIR:-$HOME/Documents/Code/cline-cli}"
 REMOTE_DIR="$HOME/.cline/remote"
-SHIM_DIR="${HOME}/.local/share/vscode-shim"
+SHIM_DIR="${HOME}/.local/share/remote-shim"
 SHIM="${SHIM_DIR}/uname"
 MARKER=CLINE_REMOTE_INSPECT_V1
 BUILD_MARKER="$SRC/.native-built-version"
@@ -267,7 +267,7 @@ else
 fi
 
 # Linuxulator: no longer needed for the probe or for a native helper, but it
-# is what the app's own Linux helper (and VS Code/Zed setups) run on.
+# is what the app's own Linux fallback helper runs on.
 if ! kldstat 2>/dev/null | grep -qw linux64; then
     echo "  note: linux64 not loaded; only needed for the app's Linux fallback helper"
 fi
@@ -277,71 +277,93 @@ install_shim() {
     cat > "${SHIM}" <<'SHIM'
 #!/bin/sh
 #
-# uname shim for VS Code Remote-SSH, the Agents window, Zed/Devin probes, and
-# Cline Desktop remote inspection on FreeBSD
+# Generic uname shim for remote-development platform probes on FreeBSD.
 #
-# VS Code rejects any host whose `uname -s` is not Linux or whose `uname -m` is
-# not x86_64 (FreeBSD prints amd64). Cline Desktop's remote inspector (probe
-# marker CLINE_REMOTE_INSPECT_V1) requires `uname -s` to be Linux; its arch
-# mapping accepts FreeBSD's amd64 natively. Callers that need the Linux answer:
-#   * the Remote-SSH bootstrap, which pipes its script into a bare `sh`
-#   * the Agents window probe, which runs `uname -s` and `uname -m` as separate
-#     SSH exec commands, so the parent is `<login shell> -c uname -s|-m`
-#   * Zed's remote probe and the Devin setup, which run `uname -sm` and rely on
-#     a `Linux x86_64` answer (see ~/.local/bin/uname from setup-freebsd-zed-remote)
-#   * Cline Desktop's CLINE_REMOTE_INSPECT_V1 probe, which runs `sh -c` with a
-#     printf script embedding $(uname -s) and $(uname -m)
-# For those callers answer with the Linux uname (Linuxulator when available,
-# otherwise the same static answers). Every other caller gets the real
-# FreeBSD uname.
+# Some remote tools refuse a FreeBSD host unless `uname` reports Linux/x86_64
+# (FreeBSD prints amd64). This shim answers Linux only for registered probe
+# callers; every other caller gets the real FreeBSD uname, so builds and
+# terminals are unaffected.
 #
-# Install as ~/.local/share/vscode-shim/uname (mode 755) and put that directory
+# Probe callers are registered as shell glob patterns, one per line, in
+# `uname.patterns` next to this script. Each tool's setup appends only its own
+# pattern and leaves existing lines untouched, so any number of tools can share
+# this one shim without knowing about each other. The combined `-sm` form is
+# treated as a probe unconditionally (only remote platform probes use it).
+#
+# Install as ~/.local/share/remote-shim/uname (mode 755) and put that directory
 # first in PATH for non-interactive SSH sessions.
+
+answer_linux() {
+    if [ -x /compat/linux/usr/bin/uname ]; then
+        exec /compat/linux/usr/bin/uname "$@"
+    fi
+    case "$*" in
+        -s) echo Linux; exit 0 ;;
+        -m) echo x86_64; exit 0 ;;
+        -sm) echo "Linux x86_64"; exit 0 ;;
+    esac
+    exec /usr/bin/uname "$@"
+}
+
+# The combined -sm form is only ever used by remote platform probes.
+[ "$*" = "-sm" ] && answer_linux "$@"
 
 parent_cmd=$(ps -o command= -p "${PPID}" 2>/dev/null)
 
-# The exact combined form `-sm` is only ever used by those probes.
-if [ "$*" = "-sm" ]; then
-    parent_cmd=sh
+case "$0" in
+    */*) dir=${0%/*} ;;
+    *)   dir="${HOME}/.local/share/remote-shim" ;;
+esac
+
+if [ -f "${dir}/uname.patterns" ]; then
+    while IFS= read -r pat || [ -n "$pat" ]; do
+        [ -n "$pat" ] || continue
+        case "${parent_cmd}" in
+            $pat) answer_linux "$@" ;;
+        esac
+    done < "${dir}/uname.patterns"
 fi
 
-case "${parent_cmd}" in
-    sh|*" -c uname -s"|*" -c uname -m"|*" -c uname -sm"|*CLINE_REMOTE_INSPECT_V1*)
-        if [ -x /compat/linux/usr/bin/uname ]; then
-            exec /compat/linux/usr/bin/uname "$@"
-        fi
-        case "$*" in
-            -s) echo Linux; exit 0 ;;
-            -m) echo x86_64; exit 0 ;;
-            -sm) echo "Linux x86_64"; exit 0 ;;
-        esac
-        ;;
-esac
+# A host may also have the older ~/.local/share/vscode-shim. Let it answer for
+# the callers it knows, so tools not registered here keep working.
+older="${HOME}/.local/share/vscode-shim/uname"
+if [ "${dir}/uname" != "${older}" ] && [ -x "${older}" ]; then
+    exec "${older}" "$@"
+fi
 
 exec /usr/bin/uname "$@"
 SHIM
     chmod 755 "${SHIM}"
 }
 
-if [ -f "${SHIM}" ] && grep -q "${MARKER}" "${SHIM}" \
-    && grep -q 'echo Linux; exit 0' "${SHIM}"; then
-    ok "uname shim answers ${MARKER} (with the no-Linuxulator fallback)"
+# Append-only registration: keep every existing pattern verbatim, add only ours.
+register_pattern() {
+    patterns="${SHIM_DIR}/uname.patterns"
+    touch "${patterns}"
+    grep -qxF "$1" "${patterns}" || printf '%s\n' "$1" >> "${patterns}"
+}
+
+if [ -f "${SHIM}" ] && grep -q 'uname.patterns' "${SHIM}"; then
+    ok "generic uname shim present"
 else
     [ -f "${SHIM}" ] && cp -p "${SHIM}" "${SHIM}.bak-$(date +%Y%m%d)" 2>/dev/null || true
     install_shim
     ok "uname shim installed at ${SHIM}"
 fi
+register_pattern "*${MARKER}*"
+ok "registered probe pattern *${MARKER}*"
 
 # PATH hook: fish's config.fish is interactive-only and Cline's ssh commands
-# are not; conf.d snippets are always sourced.
+# are not; conf.d snippets are always sourced. The name sorts after
+# 10-vscode-shim.fish so this directory ends up ahead of the older one.
 if [ "$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)" = "/usr/local/bin/fish" ] \
     || [ "${SHELL:-}" = "/usr/local/bin/fish" ]; then
-    FISH_HOOK="${HOME}/.config/fish/conf.d/10-vscode-shim.fish"
-    if [ -f "${FISH_HOOK}" ] && grep -q "vscode-shim" "${FISH_HOOK}"; then
+    FISH_HOOK="${HOME}/.config/fish/conf.d/10-z-remote-shim.fish"
+    if [ -f "${FISH_HOOK}" ] && grep -q "remote-shim" "${FISH_HOOK}"; then
         ok "fish PATH hook present"
     else
         mkdir -p "$(dirname "${FISH_HOOK}")"
-        echo 'fish_add_path --path --prepend $HOME/.local/share/vscode-shim' > "${FISH_HOOK}"
+        echo 'fish_add_path --path --prepend $HOME/.local/share/remote-shim' > "${FISH_HOOK}"
         ok "fish PATH hook created (${FISH_HOOK})"
     fi
 else

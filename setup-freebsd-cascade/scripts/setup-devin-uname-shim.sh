@@ -15,11 +15,6 @@ if [ ! -f "${SOURCE_SHIM}" ]; then
     exit 1
 fi
 
-if [ ! -x "${HOME}/.local/share/vscode-shim/uname" ]; then
-    echo "ERROR: install the shared vscode-shim/uname first." >&2
-    exit 1
-fi
-
 install -d -m 755 "${SHIM_DIR}"
 if [ -f "${SHIM}" ] && ! cmp -s "${SOURCE_SHIM}" "${SHIM}"; then
     backup="${SHIM}.bak-$(date +%Y%m%d%H%M%S)"

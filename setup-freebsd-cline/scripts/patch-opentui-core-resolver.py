@@ -12,7 +12,7 @@ This patches the installed package in place so it looks up
   * 0.4.3 (Cline CLI 3.x): a single index-*.js chunk holds
     resolveNativePackage(), which returns the platform package module; the
     caller reads its .default as the library path.
-  * 0.4.5/0.5.x (opencode): chunk-bun-*.js / chunk-node-*.js / node-assets.js
+  * 0.4.5/0.5.x: chunk-bun-*.js / chunk-node-*.js / node-assets.js
     carry a NATIVE_FILE_NAMES table plus a resolver that returns
     (await import(...)).default directly.
 
