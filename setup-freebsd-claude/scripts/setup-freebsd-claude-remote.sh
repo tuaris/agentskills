@@ -6,7 +6,8 @@
 # ~/.claude/remote on the host. This script supplies what FreeBSD lacks:
 #
 #   1. The Linuxulator (linux64 + linux_base-rl9), bash, curl and jq.
-#   2. A shell function that answers Claude's `uname -sm` probe with Linux.
+#   2. A shell function that answers Claude's `uname -sm` probe with Linux, and
+#      BUN_JSC_useConcurrentGC=0 against freezes (FreeBSD bug 298878).
 #   3. CLAUDE_CODE_SHELL in ~/.claude/settings.json, so that the agent's
 #      commands run in native bash and not in the Linux userland's bash.
 #   4. A replay of Claude's probe in the account's login shell.
@@ -155,5 +156,12 @@ real=$(/usr/bin/uname -sm)
 expect "Claude's probe" "${PIN}uname -sm" "$(/compat/linux/usr/bin/uname -sm)"
 expect "other uname calls" "${PIN}uname -s" "FreeBSD"
 expect "child processes" "${PIN}sh -c 'uname -sm'" "${real}"
+expect "BUN_JSC_useConcurrentGC" "${PIN}printenv BUN_JSC_useConcurrentGC" "0"
+
+# A helper that started before the variable was set runs Claude without it.
+for pid in $(pgrep -U "$(id -u)" -f '[.]claude/remote/srv/.*/server --serve'); do
+    procstat -e "${pid}" 2>/dev/null | grep -q 'BUN_JSC_useConcurrentGC=0' ||
+        note "helper ${pid} runs without BUN_JSC_useConcurrentGC=0; restart it (see SKILL.md)"
+done
 
 echo "Ready. Connect from Claude Desktop."
