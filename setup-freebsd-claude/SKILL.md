@@ -33,7 +33,8 @@ its Makefile lists as containing JavaScript.
 shell):** live connection from Claude Desktop 20.3155.1 on Linux, helper
 `b1ed95ff` (install, serve, bridge, stop) and, against a mock API, CLI 2.1.358
 (Bash, Write and Edit tools). The bash function was tested without sshd. zsh and
-arm64 are untested.
+arm64 are untested. The freeze workaround was tested on 2026-12-29 with CLI
+2.1.358 in runs of about a minute: 2 of 11 froze without it, 0 of 11 with it.
 
 ## Requirements
 
@@ -72,14 +73,16 @@ It is safe to re-run and does the following:
 
 1. Installs `bash`, `curl`, `jq` and `linux_base-rl9` if missing, and starts the
    Linuxulator (with linprocfs).
-2. Installs the function for the login shell:
+2. Installs the function for the login shell, in a file that also exports
+   `BUN_JSC_useConcurrentGC=0` (see "Claude Code stopped responding" below):
    - fish: `~/.config/fish/conf.d/12-claude-remote.fish`
    - zsh: `~/.local/share/claude-shim/uname.sh`, loaded from `~/.zshenv`
    - bash: the same file, loaded through `BASH_ENV` (see below)
 3. Sets `env.CLAUDE_CODE_SHELL` in `~/.claude/settings.json`. An existing value
    and all other settings are kept.
-4. Replays the probe in the login shell and checks that other `uname` calls and
-   child processes still report FreeBSD.
+4. Replays the probe in the login shell, checks that other `uname` calls and
+   child processes still report FreeBSD, and reports a running helper that lacks
+   the variable.
 
 `--check` runs the same checks and changes nothing.
 
@@ -153,6 +156,21 @@ The app logs each connection to `ssh.log`: `~/.config/Claude/logs/` on Linux,
   which Claude saves the original `PATH`. Look for `uname -sm` in the app's
   `app.asar` and update the condition in `claude-uname.fish` and
   `claude-uname.sh`.
+- **"Claude Code stopped responding" after a silence of about 16 minutes**: the
+  CLI froze on [FreeBSD bug 298878](https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=298878).
+  The Linuxulator's `epoll_pwait` leaves a stale signal mask, which deadlocks
+  Bun's garbage collector. FreeBSD 15.2 has the fix, 15.1 does not. In a frozen
+  CLI, the main thread has signal 98 blocked and pending (`PB`):
+
+  ```sh
+  procstat -j <cli-pid> | grep -w 98
+  ```
+
+  `BUN_JSC_useConcurrentGC=0` avoids it. The CLI inherits it from the helper, and
+  `~/.claude/settings.json` is probably read too late. Re-run the script. If it
+  reports a helper without the variable, stop that helper once its sessions are
+  idle, because this ends them; the app starts a new one when it reconnects. A
+  frozen CLI ignores `SIGTERM` and needs `kill -KILL`.
 - **The agent reports Rocky Linux or cannot find `pkg`**: `CLAUDE_CODE_SHELL` is
   missing from `~/.claude/settings.json` on the host. Re-run the script.
 - **Files are missing or appear twice**: `/compat/linux/home/<user>` or
@@ -184,4 +202,6 @@ Also remove the line in `~/.zshenv` or the `Match` block in `sshd_config`, and
 
 The function exists only in the non-interactive shell that sshd starts, and
 answers only when Claude's variable is set. The PATH shims for Devin, Qoder,
-VS Code, Cline and Zed are neither used nor changed.
+VS Code, Cline and Zed are neither used nor changed. Other programs started by a
+non-interactive SSH command also inherit `BUN_JSC_useConcurrentGC=0`; it affects
+only those built with Bun.
